@@ -17,6 +17,11 @@ for (const [delay, jitter] of [[8, 3], [45, 20], [110, 40]]) group('play', `robo
   console.log(`   delay ${delay}: score ${JSON.stringify(f.score)}, scored ${f.robots.map(g => g.count)}, wrong guesses ${p.bots.map(b => b.mirror.stats.wrong)}, clock jumps ${p.bots.map(b => b.mirror.stats.jumps)}`);
   assert.ok(f.robots.filter(g => g.count > 0).length >= 3, 'most robots scored'); for (const b of p.bots) { same(p, b); assert.ok(b.mirror.stats.wrong <= 3); assert.equal(b.game.count, f.robots.find(g => g.id === b.game.id).count); }
 });
+for (const [delay, jitter] of [[8, 3], [80, 30]]) group('mode', `hatch panel mode stays on for the whole match with a delay of ${delay * 2} ms`, () => {
+  const p = party(['1323', '254', '971', '2910'], { delay, jitter }, 6); p.bots[0].say({ k: 'start' }); const go = (b, t) => { const i = auto(b, t); return { ...i, hatch: true, press: i.press?.filter(v => v !== 'hload') }; };
+  p.run(20, go, () => { for (const g of p.room.f?.robots ?? []) if (p.room.tick > p.room.first + 30) assert.ok(g.hatch); }); p.run(1.5, () => ({ hatch: true })); const f = p.room.f; console.log(`   delay ${delay}: scored ${f.robots.map(g => g.count)}, wrong guesses ${p.bots.map(b => b.mirror.stats.wrong)}`);
+  assert.ok(f.robots.filter(g => g.count > 0 && g.held?.kind === 'panel').length >= 3, 'scored, and took the next panel without a button'); for (const b of p.bots) { same(p, b); assert.ok(b.mirror.stats.wrong <= 3); } p.run(0.6); for (const g of f.robots) assert.ok(!g.hatch, 'off again');
+});
 group('play', 'the match ends, and the host starts a new one', () => {
   const p = party(['1323', '254'], { delay: 30, jitter: 5 }, 4); p.bots[0].say({ k: 'start' }); p.run(4, auto); p.room.first -= 60 * 140; for (const b of p.bots) b.mirror.start -= 60 * 140; p.run(12, auto); assert.ok(p.room.f.over); for (const b of p.bots) { assert.ok(b.game.over); same(p, b); }
   const at = p.room.f.robots.map(g => g.me.x); p.run(1, () => ({ x: 1 })); p.room.f.robots.forEach((g, i) => assert.ok(Math.abs(g.me.x - at[i]) < 0.02, 'nobody drives after the end'));
@@ -42,7 +47,7 @@ group('room', 'a lost line comes back to the same robot, a sleeping page catches
   b.up.hold = b.down.hold = p.now + 900; p.run(3, () => ({ x: 0.3 })); p.run(1.5); same(p, b); b.cut(); const real = Date.now; Date.now = () => real() + 40000; p.run(0.1); Date.now = real; assert.equal(p.room.players.length, 1, 'after 30 s the seat is free');
 });
 group('wire', 'junk from the network does nothing', () => {
-  for (const j of [null, [], [1, 2], [1, 'a', 0, 0, 0], [1.5, 0, 0, 0, 0], [1, NaN, 0, 0, 0], { k: 1 }, new Array(50).fill(1)]) assert.equal(cleanInput(j), null); assert.deepEqual(cleanInput([5, 9000, 0, -5000, 1023, '!', '__proto__', 'constructor', 'r1', 7]), [5, 1000, 0, -1000, 127, '!', 'r1']);
+  for (const j of [null, [], [1, 2], [1, 'a', 0, 0, 0], [1.5, 0, 0, 0, 0], [1, NaN, 0, 0, 0], { k: 1 }, new Array(50).fill(1)]) assert.equal(cleanInput(j), null); assert.deepEqual(cleanInput([5, 9000, 0, -5000, 1023, '!', '__proto__', 'constructor', 'r1', 7]), [5, 1000, 0, -1000, 255, '!', 'r1']);
   const c = cleanPlayer({ robot: '__proto__', set: { weight: 1e9, ratio: 'x', drive: 'jet', motor: 'constructor', evil: 1 }, spot: { d: NaN, z: 0, turn: 0 } }); assert.equal(c.robot, '254'); assert.equal(c.set.weight, 125); assert.equal(c.set.drive, 'swerve'); assert.equal(c.spot, null); assert.ok(!('evil' in c.set)); assert.equal(cleanName('<img src=x onerror=1>').includes('<'), false); assert.equal(cleanName(null), 'Driver');
   const p = party(['1323', '254'], { delay: 5, jitter: 1 }, 8); p.bots[0].say({ k: 'start' }); p.run(3.5); for (const m of [{ k: 'seat', side: 'green', station: 9 }, { k: 'me' }, { k: 'opts', ship: {} }, { k: 'nothing' }, [1e9, 0, 0, 0, 0], [-5, 1000, 0, 0, 0, '!'], 'text', 5]) p.bots[1].say(m); p.run(2); assert.equal(p.room.players.length, 2); assert.ok(p.room.f.robots.every(g => Number.isFinite(g.me.x) && g.sim.upright));
 });

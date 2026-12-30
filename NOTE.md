@@ -35,8 +35,8 @@ On AWS: `aws/up.sh` puts it online or sends a new version (this ends running mat
 | Score cargo or place a panel | Space or K | RT |
 | Rocket low, middle, high | 1 2 3 or U I O | A, B, Y |
 | Cargo ship | 4 or P | X |
-| Hatch panel from the station | T | D-pad right |
-| Cargo from the station | G | D-pad right, twice |
+| Hatch panel mode on or off | T | D-pad right |
+| Cargo from the station | G | D-pad right, again |
 | Stow arm | X | D-pad left |
 | Restart match | R | Start |
 | Menu and pause | Esc | Back |
@@ -46,6 +46,12 @@ On AWS: `aws/up.sh` puts it online or sends a new version (this ends running mat
 | Tank gear, only 254 as a tank | Z | D-pad down |
 
 Keys follow FRS Simulator where it has the same action. The list is also in Settings, Keyboard. Menus: up and down arrows, Enter, Esc to go back. In the setup: drag the robot, or arrow keys or left stick to move it, J L or right stick to turn it. A starts, Y changes the robot, X changes the alliance.
+
+## Hatch panel mode
+- T turns it on. It stays on, also after scoring and after a restart, until T is pressed again. The bottom left corner shows Cargo or Hatch panels.
+- When it is on, the empty robot gets its arm ready by itself close to the own loading station (4 m), and picks the panel up by touching it.
+- The intake button then takes panels and no cargo. 1323 and 2910 also take panels from the floor. When it is off, the intake takes only cargo.
+- G goes back to cargo. X puts the arm down and keeps it down until the robot leaves the station.
 
 ## Auto align
 - Hold the button. The robot drives to the goal by itself, turns to it and stops when it can score. Then press score.

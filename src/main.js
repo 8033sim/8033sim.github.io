@@ -48,7 +48,7 @@ async function await0() {
   const reset = () => { const p = fits(spot(), view.team, spec.size, ground); sim.reset(p.x * IN, p.z * IN, p.heading, p.y * IN + 0.002); last = now = pose(); };
   const field = () => { game.newField(view.clock); slow = false; reset(); };
   const pose = () => { const t = sim.body.translation(), r = sim.body.rotation(), j = game.j; return { p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: [j.turret.at, j.lift.at, j.arm.at, j.wrist.at, j.jaw.at, j.mouth.at], c: game.panels.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), b: game.balls.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), o: [...others.values()].map(o => { const t = o.game.me, r = o.game.sim.body.rotation(), j = o.game.j; return { o, p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: [j.turret.at, j.lift.at, j.arm.at, j.wrist.at, j.jaw.at, j.mouth.at] }; }) }; };
-  let last = pose(), now = last, bank = 0, before = performance.now(), fps = 60, slowed = 0, slow = false, noteUntil = 0, heard = null, jump = true;
+  let last = pose(), now = last, bank = 0, before = performance.now(), fps = 60, slowed = 0, slow = false, hatch = false, noteUntil = 0, heard = null, jump = true;
   const say = t => { $('toast').textContent = t; $('toast').className = 'on'; noteUntil = performance.now() + 1300; };
 
   // --- pages, the last open one is on top. While one is open, a solo game stands still
@@ -173,11 +173,12 @@ async function await0() {
 
   // --- keys and buttons. The same one does something else on each page
   const tap = (codes, drive, menus = {}) => { for (const c of codes.split(' ')) onTap(c, e => { const p = page(); p ? menus[p]?.(e) : drive?.(e); }); };
-  const go = name => () => { if (mirror) mirror.press(name); else if (!game.over) game.setPose(name); }, press = () => { if (cards.includes(document.activeElement)) choose(document.activeElement.dataset.id); };
+  const mode = (on, quiet) => { if (on === hatch) return; hatch = on; if (!quiet) say(on ? 'Hatch panel mode' : 'Cargo mode'); };
+  const go = name => () => { if (mirror) mirror.press(name); else if (!game.over) game.choose(name); }, press = () => { if (cards.includes(document.activeElement)) choose(document.activeElement.dataset.id); };
   const nudge = (x, z) => () => { const p = spot(), k = side(); map.move(p.d + k * x, p.z + k * z); }, turnTab = n => () => { const l = [...$('tabs').children], i = l.findIndex(b => b.getAttribute('aria-selected') === 'true'); tab(l[(i + n + l.length) % l.length].dataset.tab); };
-  tap('Digit1 KeyU', go('r1')); tap('Digit2 KeyI', go('r2')); tap('Digit3 KeyO', go('r3')); tap('Digit4 KeyP', go('ship')); tap('KeyT', go('hload')); tap('KeyG', go('load')); tap('KeyX', go('stow'));
+  tap('Digit1 KeyU', go('r1')); tap('Digit2 KeyI', go('r2')); tap('Digit3 KeyO', go('r3')); tap('Digit4 KeyP', go('ship')); tap('KeyT', () => mode(!hatch)); tap('KeyG', () => { mode(false, true); go('load')(); }); tap('KeyX', go('stow'));
   tap('PadA', go('r1'), { room: start, robots: press, title: click, pause: click, multi: click }); tap('PadB', go('r2'), { robots: () => $('back').click(), panel: back, pause: () => only(), multi: title, room: () => { if (!net) title(); } }); tap('PadY', go('r3'), { room: pick }); tap('PadX', go('ship'), { room: () => team(view.team === 'blue' ? 'red' : 'blue') });
-  tap('PadRight', () => go(game.pose === 'hload' && spec.poses.load ? 'load' : 'hload')(), { robots: () => step(1), panel: turnTab(1) }); tap('PadLeft', go('stow'), { robots: () => step(-1), panel: turnTab(-1) });
+  tap('PadRight', () => { if (!hatch) return mode(true); mode(false, !!spec.poses.load); if (spec.poses.load) go('load')(); }, { robots: () => step(1), panel: turnTab(1) }); tap('PadLeft', go('stow'), { robots: () => step(-1), panel: turnTab(-1) });
   tap('Space KeyK PadScore', () => mirror ? mirror.press('!') : game.shoot());
   tap('KeyR PadStart', again, { pause: again, room: e => e.pad && start() });
   tap('Escape PadBack', pause, { pause: () => only(), panel: back, robots: () => $('back').click(), multi: () => { if (!net) title(); }, room: () => { if (!net) title(); } });
@@ -230,13 +231,13 @@ async function await0() {
     }
     if (mirror) { // the others go on while a page is open
       const open = !!page(), sign = sim.tank || view.sticks === 'robot' ? 1 : k, i = open ? {} : { x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, intake: input.intake, align: input.align, slow, robot: view.sticks === 'robot' };
-      const f = mirror.run(dt, { x: 0, z: 0, turn: 0, ...i, gear: sim.gear, auto: game.autoAim }, () => { last = pose(); }); now = pose(); bank = f * DT; if (last.o.length !== now.o.length) last = now;
+      const f = mirror.run(dt, { x: 0, z: 0, turn: 0, ...i, gear: sim.gear, auto: game.autoAim, hatch }, () => { last = pose(); }); now = pose(); bank = f * DT; if (last.o.length !== now.o.length) last = now;
       const n = Math.ceil((mirror.start - mirror.tick) / 60); if (mirror.synced && n !== count) { count = n; if (n > 0 && n < 4) say('' + n); else if (n === 0) say('Go'); } if (open && page() !== 'pause') return;
     } else {
       if (page()) { bank = 0; if (page() === 'pause') { s.render(); board(); } return; }
       const own = view.sticks === 'robot', sign = sim.tank || own ? 1 : k;
       if (input.x || input.y || input.turn || input.intake || input.align || game.pose !== 'stow') game.go();
-      game.intake(input.intake); game.setAlign(input.align); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
+      game.setMode(hatch); game.intake(input.intake); game.setAlign(input.align); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
       bank += dt; if (bank > 0.1) { slowed = t; bank = 0.1; }
       if (bank >= DT) { while (bank >= DT) { if (bank < 2 * DT) last = pose(); game.step(); bank -= DT; } now = pose(); }
     }
@@ -251,6 +252,7 @@ async function await0() {
     const ph = game.phase, left = Math.ceil(ph.left); text('blue', '' + game.score.blue); text('red', '' + game.score.red); text('mph', (sim.speed / FT).toFixed(1));
     text('clock', game.match ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Practice'); text('under', game.over ? 'Match over' : !game.match ? '' : mirror && !mirror.going ? 'Get ready' : !mirror && !game.running ? 'Move to start' : ph.name); board(); $('board').classList.toggle('late', game.match && ph.name === 'End game');
     text('cycle', game.cycle ? `Last cycle ${game.cycle.toFixed(1)} s` : ''); $('cycle').hidden = !game.cycle; s.around.stock(game.match ? mirror ? game.f.stocks : { blue: 11, red: 11, [view.team]: game.stock } : { blue: 12, red: 12 }); const time = $('clock').textContent; s.around.roof.visible = view.camera !== 'Top'; s.around.show({ side: view.team, station: view.station, seats: [{ side: view.team, station: view.station, team: spec.team }, ...(mirror ? mates() : [])], time: game.match ? time : '', on: (mirror ? mirror.going : game.running) && !game.over, inside: view.camera === 'Driver station' });
+    text('what', hatch ? 'Hatch panels' : 'Cargo'); $('mode').className = hatch ? 'on' : '';
     text('pose', game.poses[game.pose].name + (!game.held ? ', empty' : game.held.kind === 'panel' ? ', panel' : ', cargo')); $('ready').hidden = !ready; text('ready', open ? 'Ready, but no panel' : 'Ready'); $('ready').className = open ? 'warn' : '';
     const n = sim.tank && sim.tankDrive.low ? (sim.gear ? 'High gear' : 'Low gear') : '', mode = game.pilot ? (game.pilot.done ? 'Aligned' : 'Aligning') : slow ? 'Slow' : n; text('note', mode); $('note').hidden = !mode; text('net', net ? net.away ? 'No connection' : `${net.ping.toFixed(0)} ms` : ''); $('net').hidden = !net;
   };

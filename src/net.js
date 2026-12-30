@@ -11,17 +11,17 @@ const J = ['turret', 'lift', 'arm', 'wrist', 'jaw', 'mouth'], POSES = new Set(RO
 const n4 = v => Math.round(v * 1e4), n3 = v => Math.round(v * 1e3), n1 = v => Math.round(v * 10), num = (v, a, b, or) => Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : or;
 
 // --- the driver: [tick, x, z, turn, flags, ...what was pressed]
-export const FLAG = { intake: 1, slow: 2, robot: 4, gear: 8, auto: 16, left: 32, right: 64 };
-export const packInput = (tick, i, pressed) => [tick, n3(i.x), n3(i.z), n3(i.turn), (i.intake && 1) | (i.slow && 2) | (i.robot && 4) | (i.gear && 8) | (i.auto && 16) | (i.align === 'left' && 32) | (i.align === 'right' && 64), ...pressed];
+export const FLAG = { intake: 1, slow: 2, robot: 4, gear: 8, auto: 16, left: 32, right: 64, hatch: 128 };
+export const packInput = (tick, i, pressed) => [tick, n3(i.x), n3(i.z), n3(i.turn), (i.intake && 1) | (i.slow && 2) | (i.robot && 4) | (i.gear && 8) | (i.auto && 16) | (i.align === 'left' && 32) | (i.align === 'right' && 64) | (i.hatch && 128), ...pressed];
 /** Checks what came over the network. Gives null if it is not an input. */
 export function cleanInput(a) {
   if (!Array.isArray(a) || a.length < 5 || a.length > 13 || !a.slice(0, 5).every(Number.isInteger)) return null;
   let [t, x, z, w, f, ...e] = a; x = num(x, -1000, 1000, 0); z = num(z, -1000, 1000, 0); const n = Math.hypot(x, z); if (n > 1000) x = Math.round(x / n * 1000), z = Math.round(z / n * 1000);
-  return [t, x, z, num(w, -1000, 1000, 0), f & 127, ...e.filter(p => p === '!' || POSES.has(p))];
+  return [t, x, z, num(w, -1000, 1000, 0), f & 255, ...e.filter(p => p === '!' || POSES.has(p))];
 }
 /** Gives one robot its input for the next tick. The same code runs on the server and in the browser. */
 export function steer(g, [, x, z, turn, f, ...pressed]) {
-  if (!g.over) for (const p of pressed) p === '!' ? g.shoot() : g.setPose(p);
+  if (!g.over) g.setMode(!!(f & 128)); if (!g.over) for (const p of pressed) p === '!' ? g.shoot() : g.choose(p);
   g.autoAim = !!(f & 16); g.sim.gear = !!(f & 8); if (!g.over) { g.intake(!!(f & 1)); g.setAlign(f & 32 ? 'left' : f & 64 ? 'right' : null); }
   g.sim.drive({ x: x / 1000, z: z / 1000, turn: turn / 1000, slow: !!(f & 2), robot: !!(f & 4) });
 }

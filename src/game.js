@@ -152,7 +152,7 @@ export class Game {
   put(...a) { this.f.put(...a); } free(list) { return this.f.free(list); } hang(...a) { this.f.hang(...a); } store(...a) { this.f.store(...a); } hangPin(p) { this.f.hangPin(p); } tally() { this.f.tally(this); } step() { this.f.step(); }
   newField(match = false) { this.f.ship = this.start.ship; this.f.newField(match); }
   /** Forgets the last match. */
-  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = null; this.align = this.pilot = null; this.sucking = false; }
+  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; }
   /** Starts with one game piece and the arm down. */
   load() { this.take(this.free(this.start.hold === 'panel' ? this.panels : this.balls)); this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = null; }
   take(b) { this.put(b, 'held', [0, -5, 0]); b.owner = this; b.by = null; b.bay = null; this.held = b; }
@@ -263,7 +263,16 @@ export class Game {
   go() { this.running = true; }
 
   // --- driver
-  intake(on) { if (on === this.sucking) return; this.sucking = on; if (on && !this.held) this.setPose('floor'); else if (!on && this.pose === 'floor') this.setPose('stow'); }
+  intake(on) {
+    if (on === this.sucking) return; this.sucking = on; if (on) this.parked = false;
+    if (on && !this.held) this.setPose(this.hatch && (!this.spec.disc || this.station()) ? 'hload' : 'floor'); else if (!on && (this.pose === 'floor' || this.hatch && this.pose === 'hload' && !this.held && !this.station())) this.setPose('stow');
+  }
+  /** Hatch panel mode stays on until the driver turns it off, also after scoring and in the next match. The intake then takes panels and no cargo, and the empty robot gets ready by itself at the loading station. */
+  setMode(on) { if (on === !!this.hatch) return; this.hatch = on; this.parked = false; if (this.held) return; if (on) this.setPose('hload'); else if (this.pose === 'hload') this.setPose('stow'); }
+  /** A button for a height, for the station or to stow. A stowed arm stays down until the robot leaves the station. */
+  choose(name) { this.parked = name === 'stow'; this.setPose(name); }
+  /** Is the own loading station with its panels close? */
+  station() { return !!this.closest(this.pins.filter(p => p.side === this.side), 4); }
   shoot() {
     if (this.over) return; if (!this.held) return this.say('Nothing to score');
     if (this.held.kind === 'panel') return this.place(); if (!this.poses[this.pose].out || this.pose === 'load' || this.pose === 'floor' && this.spec.mouth) return this.say('Pick a height first'); if (this.t < this.busy) return;
@@ -289,6 +298,7 @@ export class Game {
     const { sim } = this; if (this.puppet) return this.move();
     if (this.over) sim.drive({ x: 0, z: 0, turn: 0 });
     if (this.next && this.t >= this.busy) { const n = this.next; this.next = null; this.setPose(n); } else if (this.back && this.t >= Math.max(this.back, this.busy)) this.setPose('stow');
+    if (this.hatch) { const near = this.station(); if (!near) this.parked = false; else if (!this.parked && !this.held && !this.over && !this.next && !this.back && (this.pose === 'stow' || this.pose === 'floor')) this.setPose('hload'); }
     const me = sim.body.translation();
     if (this.pilot && (this.held !== this.pilot.had || this.over || this.pose === 'stow')) this.pilot = null; // scored or picked up: press again for the next one
     if (this.pilot && this.pose !== 'floor' && !this.open(this.pose).includes(this.pilot.goal)) { this.pilot.goal = this.lock(); this.pilot.near = false; if (!this.pilot.goal) this.pilot = null; } // another height
@@ -323,17 +333,17 @@ export class Game {
     if (!this.held && !this.over && (this.sucking && this.pose === 'floor' || this.pose === 'load') && !(this.gone !== null && this.t - this.gone < 0.5)) {
       const q = sim.body.rotation(), back = { x: -q.x, y: -q.y, z: -q.z, w: q.w }, o = arr(sim.body.translation()), c = Math.cos(r.turn), s = Math.sin(r.turn), local = b => rot(back, arr(b.body.translation()).map((v, i) => v - o[i])).map(v => v / IN);
       const own = this.pose === 'floor' ? spec.mouth : spec.chute, got = b => { this.take(b); this.busy = this.t + (own ? spec.handoff ?? 0 : 0); this.back = this.t + 0.1; };
-      for (const b of this.balls) {
+      if (!this.hatch || this.pose === 'load') for (const b of this.balls) {
         if (b.where !== 'field') continue;
         const l = local(b); if (own) { if (Math.abs(l[0] - own[0]) < 6.5 && Math.abs(l[1] - own[1]) < 6.5 && Math.abs(l[2]) < 9) { got(b); break; } continue; }
         const x = l[0] * c - l[2] * s - r.wx, z = l[0] * s + l[2] * c, y = l[1] - r.wy, a = x * Math.cos(r.tilt) + y * Math.sin(r.tilt) - spec.hold[0], u = -x * Math.sin(r.tilt) + y * Math.cos(r.tilt) - spec.hold[1];
         if (a > -8 && a < 6.5 && Math.abs(u) < 6.5 && Math.abs(z) < 8.5) { got(b); break; }
       }
-      if (spec.disc && this.pose === 'floor' && !this.held) for (const b of this.panels) { // panels that lie on the carpet
+      if (spec.disc && this.hatch && this.pose === 'floor' && !this.held) for (const b of this.panels) { // panels that lie on the carpet
         if (b.where !== 'field') continue; const l = local(b); if (Math.abs(l[0] - spec.disc[0]) < 7 && l[1] < 3 && Math.abs(l[2]) < 7) { this.take(b); this.busy = this.t + 0.5; this.back = this.t + 0.1; break; }
       }
       // the human player rolls cargo out for a robot that waits on the floor in front of the chute
-      if (this.pose === 'floor' && !this.poses.load && this.t > this.wait) for (const g of CHUTES) {
+      if (this.pose === 'floor' && !this.hatch && !this.poses.load && this.t > this.wait) for (const g of CHUTES) {
         if (g.side !== this.side || Math.abs(o[2] / IN - g.at[2]) > 25 || Math.abs(o[0] / IN - g.at[0]) > 90 || this.balls.some(b => b.where === 'field' && Math.hypot(b.body.translation().x - g.at[0] * IN, b.body.translation().z - g.at[2] * IN) < 0.95)) continue;
         this.serve(g, me);
       }
