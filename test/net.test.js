@@ -1,0 +1,51 @@
+// Playing together: rooms, joining, leaving, slow lines. ONLY=play runs one group: play, room or wire.
+import test from 'node:test'; import assert from 'node:assert/strict'; import { Party, player } from './players.js'; import { cleanInput, cleanPlayer, cleanName } from '../src/net.js';
+const group = (name, title, f) => { if (!process.env.ONLY || process.env.ONLY === name) test(title, f); };
+const brains = new Map(), auto = (b, t) => { if (!brains.has(b)) brains.set(b, player()); return brains.get(b)(b, t); };
+const same = (p, b) => { const f = p.room.f, g = b.game.f; f.all.forEach((x, i) => assert.equal(g.code(g.all[i]), f.code(x), `${b.spec.id} piece ${i}`)); assert.deepEqual(g.score, f.score); for (const r of f.robots) { const o = g.robots.find(q => q.id === r.id), d = Math.hypot(o.me.x - r.me.x, o.me.z - r.me.z); assert.ok(d < 0.03, `${b.spec.id} sees robot ${r.id} ${(d * 1000).toFixed(0)} mm off`); } assert.equal(g.robots.length, f.robots.length); };
+const party = (robots, line, seed) => { const p = new Party(seed); p.run(0.05); robots.forEach((r, i) => { p.add(r, { ...line, code: i ? p.room.code : undefined }); p.run(0.5); }); p.bots.forEach(b => assert.deepEqual(b.errors, [])); return p; };
+
+group('stall', 'a line that stalls for a moment, as on busy Wi-Fi, does not make the game jump', () => {
+  const p = party(['1323', '3647', '254'], { delay: 22, jitter: 14 }, 9); p.bots[0].say({ k: 'start' }); p.run(4, auto); const before = p.bots.map(b => b.mirror.stats.jumps); let next = p.now + 500, n = 0, worst = 0;
+  p.run(24, auto, () => { if (p.now >= next) { const b = p.bots[n++ % 3], long = [120, 200, 280][n % 3]; b.up.hold = b.down.hold = p.now + long; next += 700; } }); p.run(2); const jumps = p.bots.map((b, i) => b.mirror.stats.jumps - before[i]); console.log(`   ${n} stalls, clock jumps ${jumps}`); assert.ok(Math.max(...jumps) === 0, `${jumps}`); for (const b of p.bots) same(p, b);
+});
+group('stall', 'when the delay changes for good, the game follows', () => {
+  const p = party(['1323', '254'], { delay: 20, jitter: 8 }, 10); p.bots[0].say({ k: 'start' }); p.run(6, auto); const b = p.bots[1]; for (const d of [150, 20]) { b.up.delay = b.down.delay = d; const j = b.mirror.stats.jumps; p.run(4, auto); const ahead = b.mirror.tick - p.room.tick; console.log(`   delay ${d}: ${ahead} ticks ahead of the server, ${b.mirror.stats.jumps - j} jumps`); assert.ok(ahead > d * 0.06 && ahead < d * 0.06 + 12, `${ahead}`); assert.ok(b.mirror.stats.jumps - j <= 2); } p.run(1.5); same(p, b);
+});
+for (const [delay, jitter] of [[8, 3], [45, 20], [110, 40]]) group('play', `robots load and score with a delay of ${delay * 2} ms`, () => {
+  const p = party(['1323', '3647', '2767', '971'], { delay, jitter }, 2); p.bots[0].say({ k: 'start' }); p.run(24, auto); p.run(1.5); const f = p.room.f;
+  console.log(`   delay ${delay}: score ${JSON.stringify(f.score)}, scored ${f.robots.map(g => g.count)}, wrong guesses ${p.bots.map(b => b.mirror.stats.wrong)}, clock jumps ${p.bots.map(b => b.mirror.stats.jumps)}`);
+  assert.ok(f.robots.filter(g => g.count > 0).length >= 3, 'most robots scored'); for (const b of p.bots) { same(p, b); assert.ok(b.mirror.stats.wrong <= 3); assert.equal(b.game.count, f.robots.find(g => g.id === b.game.id).count); }
+});
+group('play', 'the match ends, and the host starts a new one', () => {
+  const p = party(['1323', '254'], { delay: 30, jitter: 5 }, 4); p.bots[0].say({ k: 'start' }); p.run(4, auto); p.room.first -= 60 * 140; for (const b of p.bots) b.mirror.start -= 60 * 140; p.run(12, auto); assert.ok(p.room.f.over); for (const b of p.bots) { assert.ok(b.game.over); same(p, b); }
+  const at = p.room.f.robots.map(g => g.me.x); p.run(1, () => ({ x: 1 })); p.room.f.robots.forEach((g, i) => assert.ok(Math.abs(g.me.x - at[i]) < 0.02, 'nobody drives after the end'));
+  p.bots[1].say({ k: 'start' }); p.run(0.3); assert.ok(p.room.f.over, 'only the host starts'); p.bots[0].say({ k: 'start' }); p.run(2); assert.ok(!p.room.f.over); assert.equal(p.room.f.robots[0].count, 0); const x = p.room.f.robots.map(g => g.me.x); p.run(0.6, () => ({ x: 1 })); p.room.f.robots.forEach((g, i) => assert.ok(Math.abs(g.me.x - x[i]) < 0.02, 'nobody drives in the countdown')); for (const b of p.bots) same(p, b);
+  p.bots[0].say({ k: 'lobby' }); p.run(0.3); assert.equal(p.room.f, null); assert.equal(p.bots[1].room.playing, false);
+});
+group('play', 'a push moves the other robot for both', () => {
+  const p = party(['1323', '2910'], { delay: 40, jitter: 10 }, 5); p.bots[0].say({ k: 'start' }); p.run(3.6); const f = p.room.f, [a, b] = f.robots; a.sim.reset(-0.6, 2, 0, 0.002); b.sim.reset(0.6, 2, Math.PI, 0.002); p.run(0.5); const x = b.me.x; p.run(1, q => ({ x: q === p.bots[0] ? 1 : 0 })); assert.ok(b.me.x - x > 0.1, `pushed ${b.me.x - x}`); assert.ok(b.me.x - a.me.x > 0.75, 'not through each other'); p.run(1); for (const q of p.bots) same(p, q);
+});
+group('room', 'six players, seats, wrong codes, a full game', () => {
+  const p = party(['254', '1323', '2910', '2767', '3647', '971'], { delay: 5, jitter: 2 }, 1), r = p.room; assert.equal(new Set(r.players.map(q => q.side + q.station)).size, 6); assert.equal(r.players.filter(q => q.side === 'red').length, 3); assert.match(r.code, /^[A-HJKMNP-Z]{4}$/);
+  const late = p.add('254', { code: r.code }), lost = p.add('254', { code: 'ZZZZ9' }); p.run(0.3); assert.match(late.errors[0], /full/); assert.match(lost.errors[0], /no game/); p.bots = p.bots.slice(0, 6);
+  p.bots[1].say({ k: 'seat', side: r.players[0].side, station: r.players[0].station }); p.run(0.2); assert.equal(new Set(r.players.map(q => q.side + q.station)).size, 6, 'a taken seat stays taken');
+  for (const b of p.bots) b.say({ k: 'me', robot: b.spec.id, set: b.set, spot: { d: 67.5, z: 0, turn: 0 } }); p.run(0.2); p.bots[0].say({ k: 'start' }); p.run(0.5); const g = r.f.robots; assert.equal(g.length, 6); for (const a of g) for (const b of g) assert.ok(a === b || Math.hypot(a.me.x - b.me.x, a.me.z - b.me.z) > 0.9, 'nobody starts inside another robot'); p.run(3); for (const b of p.bots) same(p, b);
+});
+group('room', 'join a running match, leave, and the host goes', () => {
+  const p = party(['1323', '3647'], { delay: 25, jitter: 5 }, 6); p.bots[0].say({ k: 'start' }); p.run(6, auto); const c = p.add('971', { code: p.room.code, delay: 60, jitter: 10 }); p.run(0.5, auto); assert.equal(c.room.playing, true); assert.ok(!c.mirror); c.say({ k: 'drop' }); p.run(5, auto); p.run(1.5); assert.equal(p.room.f.robots.length, 3); for (const b of p.bots) same(p, b);
+  const held = p.room.f.robots[0].held; p.bots[0].say({ k: 'leave' }); const [gone] = p.bots.splice(0, 1); p.run(0.1); p.run(2); for (let i = 0; i < 3; i++) for (const t of gone.up.get(1e9)) gone.link?.hear(JSON.parse(t)); p.run(2); assert.equal(p.room.f.robots.length, 2); assert.equal(p.room.host.id, p.bots[0].game.id); for (const b of p.bots) same(p, b); if (held) assert.notEqual(held.where, 'held');
+});
+group('room', 'a lost line comes back to the same robot, a sleeping page catches up', () => {
+  const p = party(['1323', '2767'], { delay: 30, jitter: 10 }, 7); p.bots[0].say({ k: 'start' }); p.run(5, () => ({ x: 0.5 })); const b = p.bots[1], token = b.room.token; b.cut(); const x = p.room.f.robots[1].me.x; p.run(3, () => ({ x: 0.5 })); const y = p.room.f.robots[1].me.x; p.run(1); assert.ok(Math.abs(p.room.f.robots[1].me.x - y) < 0.05, 'without a line the robot stops'); b.connect({ k: 'hello', token }); p.run(1.5); assert.equal(p.room.players.length, 2); same(p, b);
+  b.away = true; p.run(8, () => ({ x: -0.5 })); b.away = false; p.run(1.5); same(p, b); assert.ok(x !== undefined);
+  b.up.hold = b.down.hold = p.now + 900; p.run(3, () => ({ x: 0.3 })); p.run(1.5); same(p, b); b.cut(); const real = Date.now; Date.now = () => real() + 40000; p.run(0.1); Date.now = real; assert.equal(p.room.players.length, 1, 'after 30 s the seat is free');
+});
+group('wire', 'junk from the network does nothing', () => {
+  for (const j of [null, [], [1, 2], [1, 'a', 0, 0, 0], [1.5, 0, 0, 0, 0], [1, NaN, 0, 0, 0], { k: 1 }, new Array(50).fill(1)]) assert.equal(cleanInput(j), null); assert.deepEqual(cleanInput([5, 9000, 0, -5000, 1023, '!', '__proto__', 'constructor', 'r1', 7]), [5, 1000, 0, -1000, 127, '!', 'r1']);
+  const c = cleanPlayer({ robot: '__proto__', set: { weight: 1e9, ratio: 'x', drive: 'jet', motor: 'constructor', evil: 1 }, spot: { d: NaN, z: 0, turn: 0 } }); assert.equal(c.robot, '254'); assert.equal(c.set.weight, 125); assert.equal(c.set.drive, 'swerve'); assert.equal(c.spot, null); assert.ok(!('evil' in c.set)); assert.equal(cleanName('<img src=x onerror=1>').includes('<'), false); assert.equal(cleanName(null), 'Driver');
+  const p = party(['1323', '254'], { delay: 5, jitter: 1 }, 8); p.bots[0].say({ k: 'start' }); p.run(3.5); for (const m of [{ k: 'seat', side: 'green', station: 9 }, { k: 'me' }, { k: 'opts', ship: {} }, { k: 'nothing' }, [1e9, 0, 0, 0, 0], [-5, 1000, 0, 0, 0, '!'], 'text', 5]) p.bots[1].say(m); p.run(2); assert.equal(p.room.players.length, 2); assert.ok(p.room.f.robots.every(g => Number.isFinite(g.me.x) && g.sim.upright));
+});
+group('room', 'a full server says so, and a place is free again after leaving', () => {
+  const p = new Party(12); p.rooms.people = 3; p.run(0.05); const a = p.add('254', { delay: 5 }); p.run(0.3); p.add('1323', { delay: 5, code: a.room.code }); p.add('971', { delay: 5 }); p.run(0.3); const late = p.add('2910', { delay: 5, code: a.room.code }); p.run(0.3); assert.match(late.errors[0] ?? '', /full with 3/); a.say({ k: 'leave' }); p.run(0.3); const again = p.add('2910', { delay: 5 }); p.run(0.3); assert.ok(again.room);
+});

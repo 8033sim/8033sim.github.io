@@ -1,0 +1,109 @@
+# 2019 Deep Space sim
+
+Open `dist/DeepSpaceSim.html` with a double-click. No server, no internet, one player. Singleplayer on the title screen opens the setup: robot, alliance, starting spot, driver station. Then Start match.
+
+The look is in the style of FRS Simulator. All code, pictures and texts are our own. The letters come from fonts on the computer, so they look a little different on Windows.
+
+## Play together
+Up to 6 players, 3 against 3. This needs the web version, not the file.
+1. One player opens Multiplayer, types a name and presses Create room. The page shows a code with 4 letters.
+2. The others open Multiplayer, type the code and press Join, or open the link from Copy link.
+3. Everybody picks an open place on an alliance, a robot and a starting spot. The first player is the host and starts the match.
+
+- Only the host can start, restart or end a match. The others can leave, and can join a match that is running.
+- The menu does not pause a game with others. A lost connection, or a reload of the page, keeps the robot for 30 seconds.
+- The number in ms is the network delay.
+- The server decides what happens. Each browser also runs the physics itself, so the own robot reacts at once, and then follows the server in small corrections.
+
+Same Wi-Fi, without AWS: `npm run build`, then `HOST=0.0.0.0 node dist/server.mjs`. It prints the address for the others. Many school networks block this.
+
+On AWS: `aws/up.sh` puts it online or sends a new version (this ends running matches), `aws/down.sh` removes all of it. It makes one c8a.medium server, a fixed address, a CloudFront web address with https and a private bucket. About 44 dollars a month. Anybody with the link can open it, search engines are told not to list it.
+
+**Online since 2026-12-30: https://d1pez7q1n4239r.cloudfront.net** (region us-west-2). At most 6 players in one game, and 4 games with 12 players in total at the same time. It runs on a c8a.medium: with 12 players in two full games it kept full speed and was 31% busy. The t3.small before it was too slow for 12. Change the limits in `aws/settings.json`, then run `aws/up.sh`: the link gives an error for about half a minute. When a match starts, other running games can stop for half a second.
+
+**GitHub Pages** gives out the page only: it cannot run the game server. Singleplayer works there alone. For playing together the page connects to the server on AWS, address in `src/online.js`. So that server must keep running, and a change to the network code must go to both: push to GitHub and run `aws/up.sh`.
+
+`/health` behind the web address shows the games, the players and how busy the server is.
+
+## Controls
+| | Keyboard | Gamepad |
+|---|---|---|
+| Drive | W A S D, up and down arrows | left stick |
+| Turn | J L, left and right arrows | right stick |
+| Auto align, left or right hatch | hold Q or E | hold LB or RB |
+| Pick up from the floor | hold Shift or F | hold LT |
+| Score cargo or place a panel | Space or K | RT |
+| Rocket low, middle, high | 1 2 3 or U I O | A, B, Y |
+| Cargo ship | 4 or P | X |
+| Hatch panel from the station | T | D-pad right |
+| Cargo from the station | G | D-pad right, twice |
+| Stow arm | X | D-pad left |
+| Restart match | R | Start |
+| Menu and pause | Esc | Back |
+| Full screen | Y | |
+| Camera | V | D-pad up |
+| Slow mode on or off | B | press left stick |
+| Tank gear, only 254 as a tank | Z | D-pad down |
+
+Keys follow FRS Simulator where it has the same action. The list is also in Settings, Keyboard. Menus: up and down arrows, Enter, Esc to go back. In the setup: drag the robot, or arrow keys or left stick to move it, J L or right stick to turn it. A starts, Y changes the robot, X changes the alliance.
+
+## Auto align
+- Hold the button. The robot drives to the goal by itself, turns to it and stops when it can score. Then press score.
+- Left and right pick between the two hatches of a rocket, as seen when looking at the rocket, or the two front bays of the ship. Other goals: the closest one.
+- With no height chosen it takes the closest low spot, or the loading station if the robot is empty.
+- It has no path planning. It goes around the front of a rocket, but not around the cargo ship, other robots or loose cargo.
+- Tests: 18 random starts for each robot and goal. The four swerves always scored. The tank robots scored 16 to 18 of 18.
+
+## Robots
+One table, `src/robots.js`, has everything that differs between robots. Settings, Robot shows what is known about the robot in use.
+
+| Robot | Type | From the team itself |
+|---|---|---|
+| 254 Backlash | turret, elevator, arm | technical binder: frame, tank gears, turret, elevator speed, arm length |
+| 1323 ETR13 | swerve, tall straight elevator | robot code (github Team1323/2019DeepSpace): size, 12.5 ft/s, elevator travel, speed and all heights, half speed with the lift up |
+| 2910 Jordan | swerve, one arm, low goals only | robot code (FRCTeam2910/2019CompetitionRobot-Public): wheel spacing, 12 ft/s, arm speed and angles. CAD picture on Chief Delphi |
+| 2767 Airtight | swerve, sideways elevator, suction arm | robot code (strykeforce/deepspace): elevator heights and speed, arm speed and angles |
+| 3647 MAUL | tank, sideways elevator, arm with two ends | technical binder on Chief Delphi: 16.4 ft/s, wheels, gears, 60 degree panel tool |
+| 971 Tachyon | small tank, quick elevator, suction wrist | robot code (frc971/971-Robot-Code): wheel spacing, weight, gears, travel, speeds, angles |
+
+Guesses for the five new robots:
+- Frame size of 2910, 2767, 3647 and 971. Weight of 1323, 2910 and 2767. All motor current limits. Swerve motors: a NEO with the ratio that gives the known speed. 2767's drive speed is a guess.
+- Where the parts sit on the frame. 1323's floor intake for cargo behind and for panels in front, and 2767's front intake, are guesses from pictures and names in the code.
+- Speed of 3647's elevator and arm: worked out from the gears in the binder, about 80% of the free speed.
+- Length of the arms, joint accelerations where the code has none, time for a handoff inside the robot.
+- They are block models drawn for the sim. They are not copies of the teams' CAD, and they are not in Onshape. Only the 254 robot is.
+
+## Field and game, from real sources
+- Field shapes: FIRST's simplified field CAD. Colors, stripes, nets and vision targets: pictures in the 2019 manual, without the logos.
+- Driver stations: 2019 manual 4.8.1. 3 ft of diamond plate, 3 ft 6 in of clear plastic, shelf, E-stop, team sign, team light, timer in station 2. Only the driving team has its number on the sign. Seen from station 2 the timer is hidden, because it covered the field.
+- Ports, bays, hatches, chute, 150 s match, 6 cargo per depot, panels in the stations: 2019 manual and field CAD.
+- Points come from the state of the field: 2 for a panel, 3 for cargo in a bay with a panel. A null panel gives no points but holds cargo.
+- Cargo falls out of a bay without a panel. The cargo ship holds its cargo for the first 15 s.
+- 254 had no separate panel gripper: the wheels on the jaws go into the hole of the panel. The sim does the same.
+- The hall is own art in the mood of the MoSim pictures. Stands, people and FTA desk are only for the look.
+
+## Guesses
+- 254 robot weight 125 lb (binder gives only a goal of 90 to 110). Battery and bumpers 28 lb. Swerve on it: Kraken X60, 6.75:1, 80 A. The real one had tank drive: switch it in Settings, Robot.
+- 254's elevator goes 4 in higher than in the block CAD, so that it reaches the high hatch. The binder says it reaches all levels, but gives no height.
+- Carpet grip 1.1. Cargo: 1 lb, bounce, rolling, speed out of the intake. Panel: 1 lb.
+- A panel sticks if it is within 3 in to the side, 4 in away and 20 degrees (3647: 60).
+- A ball may miss the middle of a rocket port by 3.5 in and still go in.
+
+## Simplified
+- The sandstorm is only 15 s on the clock: the driver drives from the start. The clock starts with the first move.
+- The setup lets the robot start anywhere on its half for practice, and says if it is not a legal match start.
+- No climb and no fouls. Robots can push each other, but there are no penalties. Limits for extension outside the frame are not checked.
+- A ball goes through the port, and a panel onto the hatch, by a rule and not by contact.
+- The arm hits the field, but not loose cargo or its own robot. A high lift does not make the robot tip more easily.
+- In practice the human player never runs out. In a match there are 11 cargo and 19 panels.
+
+## Known faults
+- A robot can get stuck half on the edge of the HAB or depot, mostly with tank drive: 2 times in 9 minutes of random driving with tanks, 0 times in 9 minutes with swerves. The only way out is Restart (R).
+- At the high rocket port with 254, from about 12 in away, it can say Ready and the ball still misses.
+- With a tank robot, auto align sometimes stops short, mostly at the high rocket hatch and the loading station. Let go, back up and hold again.
+- Never tried with a real gamepad, only with a simulated one.
+- Playing together was tested with computer players with added delay up to 220 ms there and back, and online from one house, never with real people far away. In a push between two robots, small jumps can be seen when the delay is long. Short stalls of the Wi-Fi do not move the game clock.
+- With 6 robots on a slow laptop the picture gets less sharp, and then loses its shadows, to keep the speed.
+
+## For changes
+`npm run build` makes the file, `npm test` runs all tests, `ROBOT=1323 node --test test/robots.test.js` or `test/align.test.js` tests one robot, `node test/random.mjs 1323 4 1` drives at random for 4 minutes. `node test/bots.mjs ws://localhost:8080/play CODE 3 60` lets 3 computer players join a game for 60 seconds.

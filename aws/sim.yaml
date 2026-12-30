@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Deep Space Sim. One small game server behind CloudFront. Delete this stack to stop all of it.
+Parameters:
+  Vpc: { Type: 'AWS::EC2::VPC::Id' }
+  Subnet: { Type: 'AWS::EC2::Subnet::Id' }
+  FromCloudFront: { Type: String, Description: Prefix list of the CloudFront servers in this region }
+  Bucket: { Type: String, Description: Private bucket that holds server.mjs and DeepSpaceSim.html }
+  Size: { Type: String, Default: c8a.medium }
+  Games: { Type: Number, Default: 4, Description: Most games at the same time }
+  Players: { Type: Number, Default: 12, Description: Most players in all games together. aws/settings.json goes before this }
+  Image: { Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>', Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 }
+Resources:
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: 'sts:AssumeRole' }] }
+      Policies:
+        - PolicyName: read-the-sim
+          PolicyDocument: { Version: '2012-10-17', Statement: [{ Effect: Allow, Action: 's3:GetObject', Resource: !Sub 'arn:${AWS::Partition}:s3:::${Bucket}/*' }, { Effect: Allow, Action: 's3:ListBucket', Resource: !Sub 'arn:${AWS::Partition}:s3:::${Bucket}' }] }
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref Role] }
+  Door:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Deep Space Sim, only CloudFront may connect
+      VpcId: !Ref Vpc
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 8080, ToPort: 8080, SourcePrefixListId: !Ref FromCloudFront }]
+  Machine:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref Image
+      InstanceType: !Ref Size
+      IamInstanceProfile: !Ref Profile
+      SubnetId: !Ref Subnet
+      SecurityGroupIds: [!Ref Door]
+      CreditSpecification: !If [Burst, { CPUCredits: unlimited }, !Ref 'AWS::NoValue']
+      MetadataOptions: { HttpTokens: required }
+      BlockDeviceMappings: [{ DeviceName: /dev/xvda, Ebs: { VolumeSize: 8, VolumeType: gp3, Encrypted: true } }]
+      Tags: [{ Key: Name, Value: deep-space-sim }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          for i in 1 2 3 4 5; do dnf install -y nodejs22 && break; sleep 10; done
+          useradd --system --home-dir /opt/sim --create-home sim
+          cat > /etc/systemd/system/sim.service <<'UNIT'
+          [Unit]
+          Description=Deep Space Sim
+          Wants=network-online.target
+          After=network-online.target
+          StartLimitIntervalSec=0
+          [Service]
+          User=sim
+          WorkingDirectory=/opt/sim
+          Environment=HOST=0.0.0.0 PORT=8080 GAMES=${Games} PLAYERS=${Players} NODE_ENV=production
+          ExecStartPre=/usr/bin/aws s3 cp --only-show-errors --region ${AWS::Region} s3://${Bucket}/ /opt/sim/ --recursive
+          ExecStart=/usr/bin/env node /opt/sim/server.mjs
+          Restart=always
+          RestartSec=5
+          NoNewPrivileges=true
+          ProtectSystem=strict
+          ReadWritePaths=/opt/sim
+          PrivateTmp=true
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          systemctl daemon-reload
+          systemctl enable --now sim
+  Address:
+    Type: AWS::EC2::EIP
+    Properties: { InstanceId: !Ref Machine }
+  Web:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Deep Space Sim
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: server
+            DomainName: !Sub
+              - 'ec2-${Ip}.${Zone}.amazonaws.com'
+              - Ip: !Join ['-', !Split ['.', !Ref Address]]
+                Zone: !If [Virginia, compute-1, !Sub '${AWS::Region}.compute']
+            CustomOriginConfig: { HTTPPort: 8080, OriginProtocolPolicy: http-only }
+        DefaultCacheBehavior:
+          TargetOriginId: server
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # Managed-CachingDisabled
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # Managed-AllViewer, needed for WebSocket
+Conditions:
+  Burst: !Equals [!Select [0, !Split ['.', !Ref Size]], t3]
+  Virginia: !Equals [!Ref 'AWS::Region', us-east-1]
+Outputs:
+  Page: { Value: !Sub 'https://${Web.DomainName}' }
+  Server: { Value: !Ref Machine }

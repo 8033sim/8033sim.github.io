@@ -1,0 +1,15 @@
+{
+  "name": "deep-space-drive-sim",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "site": "node build.mjs && node tools/site.mjs",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}
