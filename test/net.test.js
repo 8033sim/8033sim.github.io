@@ -22,6 +22,12 @@ for (const [delay, jitter] of [[8, 3], [80, 30]]) group('mode', `hatch panel mod
   p.run(20, go, () => { for (const g of p.room.f?.robots ?? []) if (p.room.tick > p.room.first + 30) assert.ok(g.hatch); }); p.run(1.5, () => ({ hatch: true })); const f = p.room.f; console.log(`   delay ${delay}: scored ${f.robots.map(g => g.count)}, wrong guesses ${p.bots.map(b => b.mirror.stats.wrong)}`);
   assert.ok(f.robots.filter(g => g.count > 0 && g.held?.kind === 'panel').length >= 3, 'scored, and took the next panel without a button'); for (const b of p.bots) { same(p, b); assert.ok(b.mirror.stats.wrong <= 3); } p.run(0.6); for (const g of f.robots) assert.ok(!g.hatch, 'off again');
 });
+// every ported robot plays online, four in a match. BOTS=0 or 1 runs every second match
+import { BOTS } from '../bots/index.js';
+for (let n = 0; n < BOTS.length; n += 4) if (!process.env.BOTS || +process.env.BOTS === n / 4 % 2) group('bots', `${BOTS.slice(n, n + 4).map(b => b.id).join(', ')} play together`, () => {
+  const p = party(BOTS.slice(n, n + 4).map(b => b.id), { delay: 40, jitter: 15 }, 3 + n); p.bots[0].say({ k: 'start' }); p.run(32, auto); const score = p.bots.map(b => b.game.points); p.run(2);
+  console.log(`   ${p.bots.map((b, i) => `${b.spec.id} ${score[i]} points, ${b.mirror.stats.wrong} wrong guesses`).join('; ')}`); for (const b of p.bots) { same(p, b); for (const r of p.room.f.robots) { const o = b.game.f.robots.find(q => q.id === r.id); for (const k in r.j) assert.ok(Math.abs(o.j[k].at - r.j[k].at) < 1.5, `${b.spec.id} sees ${k} of ${r.spec.id} at ${o.j[k].at}, not ${r.j[k].at}`); } } assert.ok(score.filter(v => v > 0).length >= p.bots.length - 1, `points ${score}`);
+});
 group('play', 'the match ends, and the host starts a new one', () => {
   const p = party(['1323', '254'], { delay: 30, jitter: 5 }, 4); p.bots[0].say({ k: 'start' }); p.run(4, auto); p.room.first -= 60 * 140; for (const b of p.bots) b.mirror.start -= 60 * 140; p.run(12, auto); assert.ok(p.room.f.over); for (const b of p.bots) { assert.ok(b.game.over); same(p, b); }
   const at = p.room.f.robots.map(g => g.me.x); p.run(1, () => ({ x: 1 })); p.room.f.robots.forEach((g, i) => assert.ok(Math.abs(g.me.x - at[i]) < 0.02, 'nobody drives after the end'));

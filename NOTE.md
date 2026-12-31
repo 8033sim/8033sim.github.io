@@ -49,7 +49,7 @@ On AWS: `aws/up.sh` puts it online or sends a new version (this ends running mat
 The keys are the same as in FRS Reefscape. Z is its Coral / algae, X its Intake mode. Different: B is slow mode (FRS: score breakdown), G is the tank gear, and C (climb) does nothing yet. The list is also in Settings, Keyboard.
 
 ## Menus
-- Controller: left stick or D-pad moves the highlight, A selects, B goes back, LB and RB change the tab in Settings, the right stick scrolls. Start starts the match, Y changes the robot, X changes the alliance.
+- Controller: left stick or D-pad moves the highlight, A selects, B goes back, LB and RB change the tab in Settings and the group on the robot page, the right stick scrolls. Start starts the match, Y changes the robot, X changes the alliance.
 - Keyboard: arrow keys, Enter, Esc.
 - Starting spot: press A (or Enter) on the small field, then move with the left stick and turn with the right stick. B lets go.
 - Room code and name with a controller: press A on the field, up and down change the letter, right goes to the next one. A on a full room code joins.
@@ -87,6 +87,18 @@ Guesses for the five new robots:
 - Length of the arms, joint accelerations where the code has none, time for a handoff inside the robot.
 - They are block models drawn for the sim. They are not copies of the teams' CAD, and they are not in Onshape. Only the 254 robot is.
 
+## Archetypes
+The robot page has two groups: Teams and Archetypes (click, or LB and RB). The 22 archetypes are our own block designs, not real robots. [PORTING.md](PORTING.md) tells how they got in, and how to add one.
+
+- From the block CAD: frame, shapes, joints, reach, heights, which side scores, gear ratios, weight, center of mass.
+- Guesses: joint speed is 80% of the free speed of the motors, with a limit (95 in/s, 400 °/s). Ball speeds are picked by the porting tool, not by the design. Time from the floor intake to the scoring tool 0.9 to 1 s for 02, 10 and 11. Frame of the wheels and current limits as for the team robots.
+- Not in the sim: climbs, which decide much of what 01, 07, 09, 11, 12, 13, 14, 19, 20, 21 and 22 are worth. Suction that leaks, jams, and a high lift that makes a robot tip.
+- 11 and 14 only take panels, 12 only takes cargo. Z does nothing there, and they always start with their own piece.
+- Robots without a floor intake take cargo from the station also when X says floor.
+- 06 and 17 are tanks that can score to the side. Auto align drives them beside the goal and then turns. 17 uses its sides only if it already stands beside the goal.
+- 10 throws from the floor. The high port needs the robot about 22 in from the rocket and has little room for mistakes, as in the design.
+- Tests: every archetype scores at each place that it can reach, on both sides of the field, takes pieces from station and floor, and plays online (`test/bots.test.js`, `ONLY=bots` in `test/net.test.js`). Auto align: 16 to 18 of 18 random starts.
+
 ## Field and game, from real sources
 - Field shapes: FIRST's simplified field CAD. Colors, stripes, nets and vision targets: pictures in the 2019 manual, without the logos.
 - Driver stations: 2019 manual 4.8.1. 3 ft of diamond plate, 3 ft 6 in of clear plastic, shelf, E-stop, team sign, team light, timer in station 2. Only the driving team has its number on the sign. Seen from station 2 the timer is hidden, because it covered the field.
@@ -108,7 +120,7 @@ Guesses for the five new robots:
 - The setup lets the robot start anywhere on its half for practice, and says if it is not a legal match start.
 - No climb and no fouls. Robots can push each other, but there are no penalties. Limits for extension outside the frame are not checked.
 - A ball goes through the port, and a panel onto the hatch, by a rule and not by contact.
-- The arm hits the field, but not loose cargo or its own robot. A high lift does not make the robot tip more easily.
+- The arm hits the field, but not loose cargo, other arms or its own robot. A high lift does not make the robot tip more easily.
 - In practice the human player never runs out. In a match there are 11 cargo and 19 panels.
 
 ## Known faults
@@ -120,4 +132,4 @@ Guesses for the five new robots:
 - With 6 robots on a slow laptop the picture gets less sharp, and then loses its shadows, to keep the speed.
 
 ## For changes
-`npm run build` makes the file, `npm test` runs all tests, `ROBOT=1323 node --test test/robots.test.js` or `test/align.test.js` tests one robot, `node test/random.mjs 1323 4 1` drives at random for 4 minutes. `node test/bots.mjs ws://localhost:8080/play CODE 3 60` lets 3 computer players join a game for 60 seconds.
+`npm run build` makes the file, `npm test` runs all tests, `ROBOT=1323 node --test test/robots.test.js` or `test/align.test.js` tests one robot (ported ones: `test/bots.test.js`, several with commas), `node test/random.mjs 1323 4 1` drives at random for 4 minutes. `node test/bots.mjs ws://localhost:8080/play CODE 3 60` lets 3 computer players join a game for 60 seconds.

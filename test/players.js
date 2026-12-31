@@ -32,10 +32,11 @@ export class Bot {
     if (now < this.next || this.away) return; const dt = (now - this.before) / 1000; this.before = now; this.next += 1000 / this.fps; if (this.next < now) this.next = now + 1000 / this.fps; const i = each(this, now / 1000) ?? {}; for (const p of i.press ?? []) this.mirror?.press(p); this.mirror?.run(Math.min(0.25, dt), { x: 0, z: 0, turn: 0, gear: true, auto: true, ...i });
   }
 }
+const next = g => { const l = ['h1', 'h2', 'h3'].filter(k => g.poses[k]); return l[g.count % l.length]; }; // the next height: the hatch before is closed
 /** Drives like a player: to the rocket or the station on its own half of the field, then auto align, then shoots. */
 export const player = () => { let had, near = false, free = 0; return (b, t) => {
   const g = b.game, k = g.side === 'blue' ? -1 : 1, s = g.id < 2 ? 1 : -1; if (!b.mirror?.going || t < free) return {}; if (g.held !== had) { had = g.held; near = false; free = t + 0.4; return {}; }
-  const to = g.held ? [k * 160 * IN, s * 92 * IN] : [k * 262 * IN, s * 118 * IN], d = [to[0] - g.me.x, to[1] - g.me.z], far = Math.hypot(...d); if (!near) { if (far < 0.5) { near = true; return { press: [g.held ? g.held.kind === 'panel' ? 'h1' : 'r1' : 'hload'] }; } const v = Math.min(1, far * 0.8);
+  const to = g.held ? [k * 160 * IN, s * 92 * IN] : [k * 262 * IN, s * 118 * IN], d = [to[0] - g.me.x, to[1] - g.me.z], far = Math.hypot(...d); if (!near) { if (far < 0.5) { near = true; return { press: [g.held ? g.held.kind === 'panel' ? next(g) : 'r1' : g.poses.hload ? 'hload' : 'load'] }; } const v = Math.min(1, far * 0.8);
     if (g.sim.tank) { const w = Math.atan2(-d[1], d[0]), e = Math.atan2(Math.sin(w - g.sim.heading), Math.cos(w - g.sim.heading)), back = Math.abs(e) > Math.PI / 2, a = back ? Math.atan2(Math.sin(e + Math.PI), Math.cos(e + Math.PI)) : e; return { x: (back ? -v : v) * (Math.abs(a) < 0.4 ? 1 : 0), turn: Math.max(-1, Math.min(1, a * 0.7)) }; } return { x: d[0] / far * v, z: d[1] / far * v }; }
   if (g.held && g.pilot?.done && g.ready) { free = t + 0.3; return { press: ['!'] }; } return { align: k * s > 0 ? 'left' : 'right' };
 }; };

@@ -1,12 +1,14 @@
 // Cargo, hatch panels, arm, scoring and match clock on top of the driving physics. No graphics here.
 import { IN, HALF_L, HALF_W } from './field.js';
 import { DT } from './drive.js';
+import { tool, allowed } from './rig.js';
 
 const D = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), G = 9.81;
 const rot = (q, [a, b, c]) => { const { x, y, z, w } = q, tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a); return [a + w * tx + y * tz - z * ty, b + w * ty + z * tx - x * tz, c + w * tz + x * ty - y * tx]; };
 const xyz = v => ({ x: v[0], y: v[1], z: v[2] }), arr = v => [v.x, v.y, v.z], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 export const BALL = { r: 6.5 * IN, mass: 0.45, bounce: 0.6, grip: 0.8 }; // 13 in: manual. Weight (1 lb), bounce and grip are guesses
+const AIR = 0.12; // how much the air slows a ball: a guess
 export const PANEL = { r: 9.5, hole: 3, thick: 0.1875, mass: 0.45 }; // inches: manual. Weight is a guess
 const TWIN = { r1: 'h1', r2: 'h2', r3: 'h3', ship: 'hship' }; // the same button places what the robot holds
 export const CARGO = 72, DISCS = 64; // how many of each the sim has
@@ -39,13 +41,28 @@ export function enters(g, p, v, slack = 3.5) {
   return Math.abs(along) < 8.5 && out > -13 && out < 5.5 && d[1] > 3 && d[1] < 8 && v[1] < 0.5;
 }
 
+/** Does a ball that starts at p (m) with speed v reach one of these goals? */
+export function lands(goals, p, v) {
+  p = [...p]; v = [...v]; const h = 1 / 120;
+  for (let i = 0; i < 80 && p[1] > 0; i++) {
+    for (const g of goals) {
+      if (g.kind === 'top') { const d = p.map((c, n) => c / IN - g.at[n]), out = dot(d, g.n); if (out > 3 && out < 11 && Math.hypot(out - 4.2, d[1]) < 6.6) return false; } // hits the edge of the ship
+      if (enters(g, p, v, 2.8)) return true; // a little stricter than the hole: Ready must mean that it goes in
+      if (g.kind === 'port') { const d = p.map((c, n) => c / IN - g.at[n]), out = dot(d, g.n); if (out < 6 && out > -8 && Math.hypot(d[0], d[1]) < 14) return false; } // hits the wall next to the hole
+      if (g.kind === 'top' && i === 0) { const d = p.map((c, n) => c / IN - g.at[n]), out = dot(d, g.n), along = g.n[0] ? d[2] : d[0]; if (Math.abs(along) < 7 && out > -5 && out < 4 && d[1] > 6 && d[1] < 20) return true; } // above the bay: it falls in
+    }
+    v[1] -= G * h; for (let n = 0; n < 3; n++) v[n] /= 1 + AIR * h, p[n] += v[n] * h;
+  }
+  return false;
+}
+
 /** Everything that all robots of a match share: game pieces, bays, points and the clock. */
 export class Field {
   constructor(R, world) {
     this.R = R; this.world = world; Object.assign(this, field()); this.balls = []; this.panels = []; this.robots = []; this.ship = 'cargo'; this.remote = false; this.t = 0;
     this.pins = PINS.map(p => ({ ...p, panel: null, next: 0 })); this.bays.forEach((b, i) => { b.i = i; }); this.pins.forEach((p, i) => { p.i = i; });
     for (let i = 0; i < CARGO; i++) {
-      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true).setLinearDamping(0.12).setAngularDamping(0.7));
+      const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true).setLinearDamping(AIR).setAngularDamping(0.7));
       world.createCollider(R.ColliderDesc.ball(BALL.r).setMass(BALL.mass).setFriction(BALL.grip).setRestitution(BALL.bounce).setFrictionCombineRule(R.CoefficientCombineRule.Max).setRestitutionCombineRule(R.CoefficientCombineRule.Max).setCollisionGroups(0x00020003), body);
       this.balls.push({ i, body, kind: 'cargo', where: 'none', since: 0, pile: null });
     }
@@ -92,16 +109,16 @@ export class Field {
     for (const g of all) g.sim.push(); this.world.step(); for (const g of all) g.sim.after(); this.t += DT; if (this.running && !this.over) this.clock += DT;
     for (const g of live) g.grab(); this.refill(live); for (const g of live) g.ask();
   }
-  /** A pile of cargo starts to roll when a robot comes near. */
+  /** A pile of cargo starts to roll when a robot is about to touch it. Not earlier: one ball rolls to the loading station and blocks it. */
   wake() {
-    for (const b of this.balls) if (b.pile != null) { const c = b.body.translation(); if (this.robots.some(g => Math.hypot(c.x - g.me.x, c.z - g.me.z) < 1.2)) { const n = b.pile; for (const o of this.balls) if (o.pile === n) { o.pile = null; o.body.setBodyType(this.R.RigidBodyType.Dynamic, true); } } }
+    for (const b of this.balls) if (b.pile != null) { const c = b.body.translation(); if (this.robots.some(g => Math.hypot(c.x - g.me.x, c.z - g.me.z) < 0.88)) { const n = b.pile; for (const o of this.balls) if (o.pile === n) { o.pile = null; o.body.setBodyType(this.R.RigidBodyType.Dynamic, true); } } }
   }
   /** Goals, and balls that left the field go back to the human player. */
   pieces() {
     for (const b of this.balls) {
       if (b.where !== 'field' || b.pile !== null) continue;
       const at = arr(b.body.translation()), v = arr(b.body.linvel());
-      b.body.setLinearDamping(at[1] < 7.5 * IN && Math.hypot(...v) < 0.25 ? 1.5 : 0.12); // the carpet stops a slow ball
+      b.body.setLinearDamping(at[1] < 7.5 * IN && Math.hypot(...v) < 0.25 ? 1.5 : AIR); // the carpet stops a slow ball
       const g = this.ports.find(g => Math.abs(at[0] / IN - g.at[0]) < 14 && g.bays.some(b => !b.ball) && enters(g, at, v));
       if (g) { // the ramps in a rocket lead to both sides: the ball follows its side, a ball in the middle goes behind a panel
         const lean = (at[0] / IN - g.at[0]) + v[0] * 2, open = g.bays.filter(c => !c.ball), own = open.filter(c => (c.at[0] - g.at[0]) * lean > 0), good = open.filter(c => c.panel);
@@ -118,7 +135,7 @@ export class Field {
   refill(live) {
     for (const pin of this.pins) {
       if (!this.remote && !pin.panel && this.t > pin.next && (this.discs[pin.side] > 0 || !this.match)) { this.discs[pin.side]--; this.hangPin(pin); }
-      if (pin.panel) for (const g of live) if (g.pose === 'hload' && !g.held && !this.over && pin.side === g.side && !g.arriving && g.fits(pin)) { g.take(pin.panel); pin.panel = null; pin.next = this.t + 2; g.back = this.t + 0.15; g.j.jaw.to = 1; break; }
+      if (pin.panel) for (const g of live) if (g.pose === 'hload' && !g.held && !this.over && pin.side === g.side && !g.arriving && g.fits(pin)) { g.take(pin.panel); pin.panel = null; pin.next = this.t + 2; g.back = this.t + 0.15; if (g.j.jaw) g.j.jaw.to = 1; break; }
     }
   }
   // --- for a match over the network: where a piece is, as one number
@@ -141,12 +158,14 @@ export class Field {
 export class Game {
   constructor(sim, side = 'blue', shared = null, id = 0) {
     this.sim = sim; this.side = side; this.R = sim.R; this.id = id; this.puppet = false; this.f = shared ?? new Field(sim.R, sim.world); this.pose = 'stow'; this.autoAim = true; this.align = null; this.pilot = null; this.start = { ship: 'cargo', hold: 'cargo' };
-    this.j = {}; for (const k of ['turret', 'lift', 'arm', 'wrist', 'jaw', 'mouth']) this.j[k] = { at: 0, v: 0, to: 0 }; this.use(); this.fresh();
+    this.use(); this.fresh();
     const R = this.R; this.tool = sim.world.createCollider(R.ColliderDesc.cuboid(7 * IN, 3 * IN, 6.5 * IN).setDensity(0).setFriction(0.1).setRestitution(0).setCollisionGroups(0x00040001), sim.body);
     this.f.robots.push(this); if (!shared) this.newField();
   }
   /** Takes the arm and the poses of the robot that the drive simulation has now. */
-  use() { const s = this.spec = this.sim.robot; this.poses = s.poses; this.flip = false; this.pose = 'stow'; for (const k in this.j) Object.assign(this.j[k], { at: 0, v: 0, to: 0 }); }
+  use() { const s = this.spec = this.sim.robot; this.poses = s.poses; this.rig = s.rig ?? null; this.flip = 0; this.pose = 'stow'; this.j = {}; for (const k in s.joints) this.j[k] = { at: 0, v: 0, to: 0 }; if (s.only) this.hatch = s.only === 'panel'; }
+  /** Does the intake take cargo at the loading station? Some robots cannot take it from the floor. */
+  get feeds() { return !!this.poses.load && (!!this.feed || !this.poses.floor || !!this.rig && this.rig.tools.floor.piece !== 'cargo'); }
   get me() { return this.sim.body.translation(); }
   get stock() { return this.f.stocks[this.side]; } get panelStock() { return this.f.discs[this.side]; } get left() { return this.f.left; }
   put(...a) { this.f.put(...a); } free(list) { return this.f.free(list); } hang(...a) { this.f.hang(...a); } store(...a) { this.f.store(...a); } hangPin(p) { this.f.hangPin(p); } tally() { this.f.tally(this); } step() { this.f.step(); }
@@ -154,21 +173,33 @@ export class Game {
   /** Forgets the last match. */
   fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; }
   /** Starts with one game piece and the arm down. */
-  load() { this.take(this.free(this.start.hold === 'panel' ? this.panels : this.balls)); this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = null; }
+  load() { this.take(this.free((this.spec.only ?? this.start.hold) === 'panel' ? this.panels : this.balls)); this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = null; }
   take(b) { this.put(b, 'held', [0, -5, 0]); b.owner = this; b.by = null; b.bay = null; this.held = b; }
   setPose(name) {
     const all = this.poses;
     if (this.held?.kind === 'panel') name = TWIN[name] ?? (name === 'load' || name === 'hload' || name === 'floor' ? 'stow' : name);
-    if (!all[name]) return this.say(name === 'load' ? 'This robot takes cargo from the floor' : 'This robot does not reach that high');
+    if (!all[name] && !this.held && all[TWIN[name]]) name = TWIN[name];
+    if (!all[name]) return this.say(name === 'load' && all.floor && !this.spec.only ? 'This robot takes cargo from the floor' : 'This robot does not reach that high');
     if (this.t < this.busy) { this.next = name; return; } // the game piece is still on its way through the robot
-    this.pose = name; this.back = null; const p = all[name]; if (!p.aim) this.j.turret.to = 0; this.j.jaw.to = this.held?.kind === 'panel' || name === 'hload' ? 1 : 0; this.j.mouth.to = name === 'floor' ? 1 : name === 'load' && this.spec.chute ? 0.35 : 0; this.goals();
+    this.pose = name; this.back = null; const p = all[name]; if (!p.aim && this.spec.turret) this.j[this.rig?.turret ?? 'turret'].to = 0; if (this.rig) return this.goals(); this.j.jaw.to = this.held?.kind === 'panel' || name === 'hload' ? 1 : 0; this.j.mouth.to = name === 'floor' ? 1 : name === 'load' && this.spec.chute ? 0.35 : 0; this.goals();
   }
   /** Goals of lift and arm. A robot that scores to both sides mirrors the pose. */
-  goals() { const p = this.poses[this.pose], flip = this.flip && p.aim && !p.face; this.j.lift.to = p.lift; this.j.arm.to = p.arm; this.j.wrist.to = (flip ? 180 - p.tilt : p.tilt) - p.arm; }
+  goals() {
+    if (this.rig) { // a ported robot: one of the ways of the pose. It hands a piece over, or carries it, in a pose of its own
+      const all = this.poses, own = this.t < this.busy ? all.feed : this.pose === 'stow' && this.held ? all[this.held.kind === 'panel' ? 'hcarry' : 'carry'] : null, w = (own ?? all[this.pose]).ways, to = (w[this.flip] ?? w[0]).to;
+      for (const k in this.j) if (k !== this.rig.turret) this.j[k].to = to[k] ?? 0; return;
+    }
+    this.bend();
+  }
+  bend() { const p = this.poses[this.pose], flip = this.flip && p.aim && !p.face; this.j.lift.to = p.lift; this.j.arm.to = p.arm; this.j.wrist.to = (flip ? 180 - p.tilt : p.tilt) - p.arm; }
 
   // --- where things are
   /** Points of the arm in robot axes (m), and the direction of the intake. */
   reach() {
+    if (this.rig) {
+      const at = {}, put = t => ({ at: t.p.map(v => v * IN), dir: t.d }); for (const k in this.j) at[k] = this.j[k].at; const w = this.poses[this.pose].ways, back = !!(w[this.flip] ?? w[0]).back;
+      const c = tool(this.rig, 'cargo', at, back), p = tool(this.rig, 'panel', at), low = tool(this.rig, 'floor', at), a = put(c ?? p), b = put(p ?? c); return { hold: a.at, dir: a.dir, plate: b.at, plateDir: b.dir, low };
+    }
     const { turret, lift, arm, wrist } = this.j, s = this.spec, a = arm.at * D, b = (arm.at + wrist.at) * D, t = (turret.at + (s.plane ?? 0)) * D;
     const turn = (x, y) => [x * Math.cos(t) * IN, y * IN, -x * Math.sin(t) * IN], wx = s.base[0] + s.length * Math.cos(a), wy = s.base[1] + lift.at + s.length * Math.sin(a);
     const from = ([d, up, more = 0]) => { const c = b + more * D; return turn(wx + d * Math.cos(c) - up * Math.sin(c), wy + d * Math.sin(c) + up * Math.cos(c)); }, way = c => turn(Math.cos(c), Math.sin(c)).map(v => v / IN), pb = b + s.panel[2] * D;
@@ -198,7 +229,7 @@ export class Game {
   setAlign(side) {
     if (side === this.align) return; this.align = side; this.pilot = null; if (!side || this.over) return;
     if (!this.poses[this.pose].aim && !(this.pose === 'floor' && !this.poses.load && !this.held)) { // no height chosen yet: the lowest place of the closest goal
-      const names = !this.held ? [!this.hatch && this.feed && this.poses.load ? 'load' : 'hload'] : this.held.kind === 'panel' ? ['h1', 'hship'] : ['r1', 'ship'], best = names.filter(n => this.poses[n]).map(n => [n, this.closest(this.open(n), 5)]).filter(v => v[1]).sort((a, b) => a[1].far - b[1].far)[0];
+      const names = !this.held ? [!this.hatch && (this.feeds || !this.poses.hload) ? 'load' : 'hload'] : this.held.kind === 'panel' ? ['h1', 'hship'] : ['r1', 'ship'], best = names.filter(n => this.poses[n]).map(n => [n, this.closest(this.open(n), 5)]).filter(v => v[1]).sort((a, b) => a[1].far - b[1].far)[0];
       if (best) this.setPose(best[0]);
     }
     this.pilot = { goal: this.lock(), near: false, stop: null, had: this.held }; if (!this.pilot.goal) { this.pilot = null; this.say('Nothing to align to here'); }
@@ -208,6 +239,23 @@ export class Game {
     const chute = this.pose === 'floor', list = chute ? CHUTES.filter(c => c.side === this.side) : this.poses[this.pose].aim ? this.open(this.pose) : [], best = this.closest(list, chute ? 2.6 : 5)?.goal; if (!best) return null;
     const pair = list.filter(g => typeof g.level === 'number' && g.level !== undefined || g.level === 'ship' && g.n[0] && best.n[0]).filter(g => Math.hypot(g.at[0] - best.at[0], g.at[2] - best.at[2]) < 32); if (pair.length < 2) return best;
     const f = [0, 2].map(i => -pair.reduce((s, g) => s + g.n[i], 0)), right = g => -g.at[0] * f[1] + g.at[2] * f[0]; pair.sort((a, b) => right(a) - right(b)); return this.align === 'left' ? pair[0] : pair[pair.length - 1];
+  }
+  /** Auto align for a tank that scores to its side: it drives along the wall and stops beside the goal. gap: how far the middle of the robot stays away from it. */
+  beside(d, h, gap) {
+    const { sim, pilot: a } = this, { cmd } = sim, n = a.goal.n, wrap = v => Math.atan2(Math.sin(v), Math.cos(v)), IN1 = 1 / IN, fwd = [Math.cos(h), -Math.sin(h)], top = sim.top * cmd.limit, ahead = (d[0] * fwd[0] + d[2] * fwd[1]) * IN1, off = -dot(d, n) * IN1 - gap, me = [a.goal.at[0] - d[0] * IN1, a.goal.at[2] - d[2] * IN1], calm = !this.arriving && this.t >= this.busy;
+    cmd.turn = cmd.z = 0; cmd.robot = cmd.slow = false; cmd.face = h; cmd.x = 0;
+    if (a.kick > 0) { a.kick -= DT; cmd.face = null; cmd.x = a.way * 0.35; return; } // cannot turn here, for example on the cable protector: roll a little first
+    const stuck = moving => { a.idle = moving && sim.speed < 0.04 && Math.abs(sim.body.angvel().y) < 0.08 ? (a.idle ?? 0) + DT : 0; if (a.idle > 0.5) a.idle = 0, a.kick = 0.45, a.way = -(a.way ?? -1); };
+    if (!a.near) { // first to the start of the line
+      const spot = gap > Math.hypot(sim.size.l / 2, sim.size.w / 2) + 3.25, run = Math.abs(a.goal.at[0]) > 300 ? 34 : 42; if (spot) a.end = [0, 1].map(i => a.goal.at[i * 2] + n[i * 2] * gap); // room to turn there, or a line along the wall
+      a.end ??= [1, -1].map(s => [0, 1].map(i => a.goal.at[i * 2] + n[i * 2] * (gap + 6) + s * run * fwd[i])).filter(p => Math.abs(p[1]) < 142 && Math.abs(p[0]) < 306).sort((p, q) => Math.hypot(p[0] - me[0], p[1] - me[1]) - Math.hypot(q[0] - me[0], q[1] - me[1]))[a.tries % 2 && 1] ?? me;
+      const mid = Math.sign(a.goal.at[0]) * 96, past = typeof a.goal.level === 'number' && Math.abs(me[1]) > 88 && Math.abs(me[0] - mid) > 28 && (me[0] - mid) * (a.end[0] - mid + (a.goal.at[0] - mid)) < 0, point = past ? [mid + Math.sign(me[0] - mid) * 26, Math.sign(me[1]) * 78] : a.end; // first past the front of the rocket
+      const to = [point[0] - me[0], point[1] - me[1]], far = Math.hypot(...to), e = Math.abs(wrap(h - sim.heading)); const miss = spot && far < 7 && Math.abs(to[0] * Math.cos(sim.heading) - to[1] * Math.sin(sim.heading)) < 0.6; if (!past && (spot ? a.turn ||= far < 1 || miss && Math.abs(off) < 1 : far < 4 || Math.abs(off - 3) < 5 && Math.abs(ahead) < 60 && Math.abs(ahead) > 12 && e < 0.25)) { a.near = calm && e < 0.1; if (a.near) a.turn = false; stuck(e > 0.12); return; }
+      let w = Math.atan2(-to[1], to[0]), s = 1; if (Math.abs(wrap(w - sim.heading)) > Math.PI / 2) w += Math.PI, s = -1; const bad = Math.abs(wrap(w - sim.heading)); cmd.face = w; cmd.x = bad > 0.35 ? 0 : s * Math.min(1, clamp(far * 0.06, 0.4, 2.8) / top); stuck(true); return;
+    }
+    const there = Math.abs(ahead) < 0.7 && sim.speed < 0.25, s = Math.sign(ahead) || 1, left = Math.sign(-(-Math.sin(h) * n[0] - Math.cos(h) * n[2])) || 1; a.wait = there ? (a.wait ?? 0) + DT : 0; a.done = there && this.held && this.fires(true);
+    if (there) { if (a.wait > 0.6 && !a.done && this.held || a.wait > 1.5) a.near = false, a.end = null, a.wait = 0, a.tries = (a.tries ?? 0) + 1; return; }
+    if (Math.abs(ahead) > 2.5) cmd.face = h + left * s * Math.atan(clamp(off, -14, 14) / 12) * Math.min(1, Math.abs(ahead) / 14); cmd.x = s * clamp(Math.abs(ahead) * 0.055, 0.16, 1.7) / top; stuck(true);
   }
   /** One step of auto align. h: heading that points the tool at the goal. */
   steer(d, h, forward) {
@@ -245,19 +293,9 @@ export class Game {
   fires(still) {
     if (!this.held || !this.poses[this.pose].aim || this.pose === 'load' || this.t < this.busy || this.arriving) return false;
     if (this.held.kind === 'panel') return this.bays.some(b => b.side === this.side && !b.panel && b.level === this.poses[this.pose].aim && this.fits(b));
-    const { p, v } = this.launch(still), h = 1 / 120, open = this.ports.filter(g => g.side === this.side && g.level === this.poses[this.pose].aim && this.room(g));
-    for (let i = 0; i < 80 && p[1] > 0; i++) {
-      for (const g of open) {
-        if (g.kind === 'top') { const d = p.map((c, n) => c / IN - g.at[n]), out = dot(d, g.n); if (out > 3 && out < 11 && Math.hypot(out - 4.2, d[1]) < 6.6) return false; } // hits the edge of the ship
-        if (enters(g, p, v, 2.8)) return true; // a little stricter than the hole: Ready must mean that it goes in
-        if (g.kind === 'port') { const d = p.map((c, n) => c / IN - g.at[n]), out = dot(d, g.n); if (out < 6 && out > -8 && Math.hypot(d[0], d[1]) < 14) return false; } // hits the wall next to the hole
-        if (g.kind === 'top' && i === 0) { const d = p.map((c, n) => c / IN - g.at[n]), out = dot(d, g.n), along = g.n[0] ? d[2] : d[0]; if (Math.abs(along) < 7 && out > -5 && out < 4 && d[1] > 6 && d[1] < 20) return true; } // above the bay: it falls in
-      }
-      v[1] -= G * h; for (let n = 0; n < 3; n++) p[n] += v[n] * h;
-    }
-    return false;
+    const { p, v } = this.launch(still); return lands(this.ports.filter(g => g.side === this.side && g.level === this.poses[this.pose].aim && this.room(g)), p, v);
   }
-  get arriving() { return ['lift', 'arm', 'wrist', 'turret'].some(k => Math.abs(this.j[k].to - this.j[k].at) > (k === 'lift' ? 1 : 3)); }
+  get arriving() { return this.rig ? Object.keys(this.j).some(k => Math.abs(this.j[k].to - this.j[k].at) > (this.rig.slides.includes(k) ? 1 : 3)) : ['lift', 'arm', 'wrist', 'turret'].some(k => Math.abs(this.j[k].to - this.j[k].at) > (k === 'lift' ? 1 : 3)); }
   /** Part of the match, and the time that is left of it. */
   get phase() { return this.clock < FLOORS ? { name: 'Sandstorm', left: FLOORS - this.clock } : { name: this.left > 30 ? 'Teleop' : 'End game', left: this.left }; }
   go() { this.running = true; }
@@ -265,12 +303,13 @@ export class Game {
   // --- driver
   intake(on) {
     if (on === this.sucking) return; this.sucking = on; if (on) this.parked = false;
-    if (on && !this.held) this.setPose(this.hatch ? !this.spec.disc || this.station() ? 'hload' : 'floor' : this.feed && this.poses.load ? 'load' : 'floor');
-    else if (!on && !this.held && (this.pose === 'floor' || this.feed && this.pose === 'load' || this.hatch && this.pose === 'hload' && !this.station())) this.setPose('stow'); else if (!on && this.pose === 'floor') this.setPose('stow');
+    if (on && !this.held) this.setPose(this.hatch ? !this.spec.disc || this.station() ? 'hload' : 'floor' : this.feeds ? 'load' : 'floor');
+    else if (!on && !this.held && (this.pose === 'floor' || this.feeds && this.pose === 'load' || this.hatch && this.pose === 'hload' && !this.station())) this.setPose('stow'); else if (!on && this.pose === 'floor') this.setPose('stow');
   }
   /** Both choices stay until the driver changes them, also after scoring and in the next match.
    *  on: hatch panels. The intake then takes panels and no cargo, and the empty robot gets ready by itself at the loading station. feed: the intake takes cargo from the loading station, not from the floor. */
   setMode(on, feed = false) {
+    if (this.spec.only) on = this.spec.only === 'panel';
     if (feed !== !!this.feed) { this.feed = feed; if (this.sucking && !this.held && !this.hatch) this.sucking = false; } // the held button starts again in the new place
     if (on === !!this.hatch) return; this.hatch = on; this.parked = false; if (this.held) return; if (on) this.setPose('hload'); else if (this.pose === 'hload') this.setPose('stow');
   }
@@ -287,7 +326,7 @@ export class Game {
   }
   place() {
     if (!this.poses[this.pose].panel) return this.say('Pick a height first'); if (this.t < this.busy) return;
-    const p = this.held, bay = this.bays.find(b => !b.panel && this.fits(b)); this.held = null; this.gone = this.t; this.back = this.t + 0.35; this.j.jaw.to = 0;
+    const p = this.held, bay = this.bays.find(b => !b.panel && this.fits(b)); this.held = null; this.gone = this.t; this.back = this.t + 0.35; if (this.j.jaw) this.j.jaw.to = 0;
     if (bay) { this.hang(p, bay); this.tally(); return; }
     // missed: the panel falls
     const r = this.reach(), at = this.world(r.plate), d = rot(this.sim.body.rotation(), r.plateDir), m = this.moving(at), a = Math.atan2(-d[2], d[0]), b = Math.asin(clamp(d[1], -1, 1)) - Math.PI / 2;
@@ -309,26 +348,37 @@ export class Game {
     const me = sim.body.translation();
     if (this.pilot && (this.held !== this.pilot.had || this.over || this.pose === 'stow')) this.pilot = null; // scored or picked up: press again for the next one
     if (this.pilot && this.pose !== 'floor' && !this.open(this.pose).includes(this.pilot.goal)) { this.pilot.goal = this.lock(); this.pilot.near = false; if (!this.pilot.goal) this.pilot = null; } // another height
-    const p = this.poses[this.pose], spec = this.spec, tu = this.j.turret, to = this.pilot && [0, 1, 2].map(i => i === 1 ? 0 : this.pilot.goal.at[i] * IN - [me.x, 0, me.z][i]), aim = this.seen = this.pilot ? { goal: this.pilot.goal, d: to } : this.target(); this.aimed = aim?.goal ?? null; sim.cmd.face = sim.cmd.nudge = null;
+    const p = this.poses[this.pose], spec = this.spec, tu = this.j[this.rig?.turret ?? 'turret'], to = this.pilot && [0, 1, 2].map(i => i === 1 ? 0 : this.pilot.goal.at[i] * IN - [me.x, 0, me.z][i]), aim = this.seen = this.pilot ? { goal: this.pilot.goal, d: to } : this.target(); this.aimed = aim?.goal ?? null; sim.cmd.face = sim.cmd.nudge = null;
     if (spec.turret && p.aim) { // the turret follows the goal, the short way round if its range allows it
-      if (aim && (this.autoAim || this.pilot)) { const w = -Math.atan2(aim.d[2], aim.d[0]) - sim.heading, a = [-2, -1, 0, 1, 2].map(n => w / D + n * 360).filter(v => v >= spec.turret[0] && v <= spec.turret[1]); tu.to = a.reduce((x, y) => Math.abs(y - tu.at) < Math.abs(x - tu.at) ? y : x); } else tu.to = 0;
+      if (aim && (this.autoAim || this.pilot)) { const w = -Math.atan2(aim.d[2], aim.d[0]) - sim.heading, a = [-2, -1, 0, 1, 2].map(n => w / D + n * 360).filter(v => v >= spec.turret[0] && v <= spec.turret[1]); if (!a.length) { const c = Math.cos(w - spec.turret[0] * D) > Math.cos(w - spec.turret[1] * D) ? 0 : 1; a.push(spec.turret[c]); } // a turret with a dead zone stops at its end
+        tu.to = a.reduce((x, y) => Math.abs(y - tu.at) < Math.abs(x - tu.at) ? y : x); } else tu.to = 0;
     }
     if (aim && (!spec.turret || this.pilot)) { // the side of the robot that is closer to the goal
-      const n = aim.goal.n, way = sim.tank && !this.pilot ? Math.atan2(-aim.d[2], aim.d[0]) : Math.atan2(n[2], -n[0]), sides = this.pose === 'floor' ? [spec.mouth[0] < 0 ? 180 : 0] : spec.turret ? [0, 180] : p.face ?? (spec.rear && (p.panel || this.pose === 'hload') ? [180] : spec.face), need = sides.map(f => { const h = way - f * D; return { f, h, e: Math.abs(Math.atan2(Math.sin(h - sim.heading), Math.cos(h - sim.heading))) }; });
-      let best = need.reduce((x, y) => y.e < x.e ? y : x); if (need.length > 1) { const now = need[this.flip ? 1 : 0]; if (now.e < best.e + 0.35) best = now; this.flip = best === need[1] && !spec.turret; if (spec.turret) best = need.reduce((x, y) => y.e < x.e ? y : x); }
-      if (this.pilot) this.steer(aim.d, best.h, Math.sign(Math.cos(best.f * D)) || 1);
+      const n = aim.goal.n, way = sim.tank && !this.pilot ? Math.atan2(-aim.d[2], aim.d[0]) : Math.atan2(n[2], -n[0]), sides = this.pose === 'floor' ? [this.rig ? p.ways[0].face : spec.mouth[0] < 0 ? 180 : 0] : spec.turret ? [0, 180] : p.ways ? p.ways.map(w => w.face) : p.face ?? (spec.rear && (p.panel || this.pose === 'hload') ? [180] : spec.face), need = sides.map(f => { const h = way - f * D; return { f, h, e: Math.abs(Math.atan2(Math.sin(h - sim.heading), Math.cos(h - sim.heading))) }; });
+      let best = need.reduce((x, y) => y.e < x.e ? y : x); if (need.length > 1) {
+        if (sim.tank && this.pilot && this.pilot.side === undefined && Math.abs(Math.cos(best.f * D)) < 0.5) { const own = need.filter(v => Math.abs(Math.cos(v.f * D)) > 0.5), w = p.ways[need.indexOf(best)]; if (own.length && (best.e > 0.4 || Math.abs(-dot(aim.d, n) / IN - w.stand) > 8)) this.pilot.side = need.indexOf(own.reduce((x, y) => y.e < x.e ? y : x)); } // a tank uses its side only if it is already beside the goal
+        const now = need[this.flip] ?? need[0]; if (now.e < best.e + 0.35) best = now; if (this.rig && this.pilot) best = need[this.pilot.side ??= need.indexOf(best)]; this.flip = spec.turret ? 0 : need.indexOf(best); if (spec.turret) best = need.reduce((x, y) => y.e < x.e ? y : x); }
+      const w = this.rig && !spec.turret && p.ways[this.flip]; if (w?.side) { const a = best.h + best.f * D; aim.d = [aim.d[0] - Math.sin(a) * w.side * IN, 0, aim.d[2] - Math.cos(a) * w.side * IN]; } // the tool is not in the middle of the robot
+      if (this.pilot && sim.tank && Math.abs(Math.cos(best.f * D)) < 0.5) this.beside(aim.d, best.h, w.stand);
+      else if (this.pilot) this.steer(aim.d, best.h, Math.sign(Math.cos(best.f * D)) || 1);
       else if (this.autoAim) { sim.cmd.face = best.h; if (!sim.tank) { const a = [n[2], -n[0]], off = aim.d[0] * a[0] + aim.d[2] * a[1], v = clamp(off * 4, -0.9, 0.9); sim.cmd.nudge = [a[0] * v, a[1] * v]; } } // the whole robot turns to the goal without the button. A swerve also moves in front of it
     }
     this.goals(); const up = spec.slowUp; sim.cmd.limit = up ? 1 - (1 - up[2]) * clamp((this.j.lift.at - up[0]) / (up[1] - up[0]), 0, 1) : 1; this.move();
   }
   /** The joints go to their goals. */
   move() {
-    const { spec, sim } = this, p = this.poses[this.pose];
+    const { spec, sim } = this, p = this.poses[this.pose]; let goal = null; if (this.rig?.rules.length) { const at = {}, to = {}; for (const k in this.j) at[k] = this.j[k].at, to[k] = this.j[k].to; goal = allowed(this.rig, at, to); }
     for (const k in this.j) {
-      const j = this.j[k], [most, acc, lo, hi] = spec.joints[k], e = clamp(j.to, lo, hi) - j.at, want = Math.sign(e) * Math.min(most, Math.sqrt(2 * acc * 0.8 * Math.abs(e)));
+      const j = this.j[k], [most, acc, lo, hi] = spec.joints[k], e = clamp(goal ? goal[k] : j.to, lo, hi) - j.at, want = Math.sign(e) * Math.min(most, Math.sqrt(2 * acc * 0.8 * Math.abs(e)));
       j.v += clamp(want - j.v, -acc * DT, acc * DT); const move = j.v * DT; if (Math.abs(e) < 0.02 && Math.abs(j.v) < 2 * acc * DT) j.at += e, j.v = 0; else j.at += move;
     }
     // the box that keeps the arm and what it holds out of the field
+    if (this.rig) {
+      const r = this.now = this.reach(), plate = this.held ? this.held.kind === 'panel' : this.pose === 'hload', on = !!p.aim && (!!this.held || plate); if (this.tool.isEnabled() !== on) this.tool.setEnabled(on); if (!on) return;
+      const [at, dir] = plate ? [r.plate, r.plateDir] : [r.hold, r.dir], mid = (this.held ? plate ? 0.3 : 5.5 : -1) - 4, yaw = Math.atan2(-dir[2], dir[0]) / 2, up = Math.asin(clamp(dir[1], -1, 1)) / 2, ct = Math.cos(yaw), st = Math.sin(yaw), cz = Math.cos(up), sz = Math.sin(up);
+      this.tool.setHalfExtents({ x: 4 * IN, y: 3 * IN, z: (plate ? this.held ? 7.5 : 3 : 6.5) * IN }); this.tool.setTranslationWrtParent(xyz(at.map((v, i) => v + dir[i] * mid * IN))); this.tool.setRotationWrtParent({ x: st * sz, y: st * cz, z: ct * sz, w: ct * cz }); return;
+    }
+    if (!this.tool.isEnabled()) this.tool.setEnabled(true);
     const plate = this.held?.kind === 'panel', r = this.now = this.reach(), open = this.j.jaw.at > 0.5, [d, side] = plate || open ? spec.panel : spec.hold, tip = spec.turret ? (plate ? 15.2 : this.held ? 19.5 : open ? 15 : 17) : !p.aim || spec.rear && open ? 6 : plate ? d + 0.3 : open ? d - 1 : this.held ? d + spec.reachIn : d - 8;
     const lean = spec.rear || spec.turret || !(plate || open) ? r.tilt : r.panelTilt, c0 = Math.cos(lean), s0 = Math.sin(lean), mid = r.at(r.wx + tip / 2 * c0 - side * s0, r.wy + tip / 2 * s0 + side * c0), ct = Math.cos(r.turn / 2), st = Math.sin(r.turn / 2), cz = Math.cos(lean / 2), sz = Math.sin(lean / 2);
     this.tool.setHalfExtents({ x: tip / 2 * IN, y: 3 * IN, z: (plate ? 7.5 : open ? 3 : 6.5) * IN }); this.tool.setTranslationWrtParent(xyz(mid)); this.tool.setRotationWrtParent({ x: st * sz, y: st * cz, z: ct * sz, w: ct * cz });
@@ -339,6 +389,7 @@ export class Game {
     // rollers. A robot with its own floor intake takes cargo there, and hands it to the arm
     if (!this.held && !this.over && (this.sucking && this.pose === 'floor' || this.pose === 'load') && !(this.gone !== null && this.t - this.gone < 0.5)) {
       const q = sim.body.rotation(), back = { x: -q.x, y: -q.y, z: -q.z, w: q.w }, o = arr(sim.body.translation()), c = Math.cos(r.turn), s = Math.sin(r.turn), local = b => rot(back, arr(b.body.translation()).map((v, i) => v - o[i])).map(v => v / IN);
+      if (this.rig) return this.gather(local);
       const own = this.pose === 'floor' ? spec.mouth : spec.chute, got = b => { this.take(b); this.busy = this.t + (own ? spec.handoff ?? 0 : 0); this.back = this.t + 0.1; };
       if (!this.hatch || this.pose === 'load') for (const b of this.balls) {
         if (b.where !== 'field') continue;
@@ -349,11 +400,27 @@ export class Game {
       if (spec.disc && this.hatch && this.pose === 'floor' && !this.held) for (const b of this.panels) { // panels that lie on the carpet
         if (b.where !== 'field') continue; const l = local(b); if (Math.abs(l[0] - spec.disc[0]) < 7 && l[1] < 3 && Math.abs(l[2]) < 7) { this.take(b); this.busy = this.t + 0.5; this.back = this.t + 0.1; break; }
       }
-      // the human player rolls cargo out for a robot that waits on the floor in front of the chute
-      if (this.pose === 'floor' && !this.hatch && !this.poses.load && this.t > this.wait) for (const g of CHUTES) {
-        if (g.side !== this.side || Math.abs(o[2] / IN - g.at[2]) > 25 || Math.abs(o[0] / IN - g.at[0]) > 90 || this.balls.some(b => b.where === 'field' && Math.hypot(b.body.translation().x - g.at[0] * IN, b.body.translation().z - g.at[2] * IN) < 0.95)) continue;
-        this.serve(g, me);
-      }
+      if (this.pose === 'floor' && !this.hatch && !this.poses.load) this.roll(me);
+    }
+  }
+  /** A ported robot takes what lies in front of the tool. local(b): place of a piece in robot axes, inches. */
+  gather(local) {
+    const { rig, now: r } = this, floor = this.pose === 'floor', t = floor ? r.low : { p: r.hold.map(v => v / IN), d: r.dir }, piece = floor ? rig.tools.floor.piece : 'cargo', wide = (floor && rig.tools.floor.wide) || 8.5; if (piece === 'cargo' && this.hatch) return;
+    const got = b => { this.take(b); this.busy = this.t + (floor && this.poses.feed ? rig.feed : 0); this.back = this.t + 0.1; };
+    const flat = Math.hypot(t.d[0], t.d[2]), side = flat > 0.1 ? [-t.d[2] / flat, 0, t.d[0] / flat] : [0, 0, 1], up = [side[1] * t.d[2] - side[2] * t.d[1], side[2] * t.d[0] - side[0] * t.d[2], side[0] * t.d[1] - side[1] * t.d[0]];
+    for (const b of piece === 'cargo' ? this.balls : this.panels) {
+      if (b.where !== 'field') continue; const l = local(b).map((v, i) => v - t.p[i]);
+      if (piece === 'panel') { if (Math.abs(l[0]) < 7 && Math.abs(l[2]) < 7 && l[1] + t.p[1] < 3) return got(b); continue; } // it lies on the carpet
+      const a = dot(l, t.d); if (a > -8 && a < (floor ? 6.5 : 12) && Math.abs(dot(l, up)) < (floor ? 6.5 : 8.5) && Math.abs(dot(l, side)) < wide) return got(b);
+    }
+    if (floor && piece === 'cargo' && !this.poses.load) this.roll(this.me);
+  }
+  /** The human player rolls cargo out for a robot that waits on the floor in front of the chute. */
+  roll(me) {
+    if (this.held || this.t <= this.wait) return;
+    for (const g of CHUTES) {
+      if (g.side !== this.side || Math.abs(me.z / IN - g.at[2]) > 25 || Math.abs(me.x / IN - g.at[0]) > 90 || this.balls.some(b => b.where === 'field' && Math.hypot(b.body.translation().x - g.at[0] * IN, b.body.translation().z - g.at[2] * IN) < 0.95)) continue;
+      this.serve(g, me);
     }
   }
   /** The human player gives cargo. */

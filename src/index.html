@@ -4,7 +4,7 @@
 <canvas id="view" tabindex="-1" aria-label="The field"></canvas>
 <div id="hud">
 <div id="board"><span class="red"><i>Red</i><b id="red">0</b></span><span class="clock"><b id="clock">Practice</b><i id="under"></i></span><span class="blue"><b id="blue">0</b><i>Blue</i></span></div>
-<div id="state"><span id="mode" class="swap"><b id="what"></b><kbd class="k">Z</kbd><kbd class="p">D-pad &darr;</kbd>to switch</span><span id="feed" class="swap"><i>Intake</i><b id="from"></b><kbd class="k">X</kbd><kbd class="p">D-pad &rarr;</kbd>to swap</span><span id="pose"></span><span id="ready" hidden>Ready</span><span id="note" hidden></span><span id="cycle" hidden></span><span id="net" hidden></span><span id="fps" hidden></span></div>
+<div id="state"><span id="mode" class="swap"><b id="what"></b><kbd class="k">Z</kbd><kbd class="p">D-pad &darr;</kbd><u>to switch</u></span><span id="feed" class="swap"><i>Intake</i><b id="from"></b><kbd class="k">X</kbd><kbd class="p">D-pad &rarr;</kbd><u>to swap</u></span><span id="pose"></span><span id="ready" hidden>Ready</span><span id="note" hidden></span><span id="cycle" hidden></span><span id="net" hidden></span><span id="fps" hidden></span></div>
 <div id="speed"><b id="mph">0.0</b> ft/s</div>
 <button id="open" tabindex="-1"><kbd>Esc</kbd>Menu</button>
 </div>
@@ -34,7 +34,7 @@
 <footer><button id="rback">Back</button><i></i><button id="rkeys">Controls</button><button id="rset">Settings</button><button id="start" class="go" data-b="Start">Start match</button></footer></section>
 
 <section id="robots" class="page" hidden aria-label="Robot selection"><h1>Choose your robot</h1>
-<div class="roster"><div><h2>Roster <em id="many"></em></h2><div id="cards"></div></div><aside id="spec"></aside></div>
+<div class="roster"><div><div class="above"><h2>Roster <em id="many"></em></h2><div id="groups" class="seg" role="group" aria-label="Which robots"></div></div><div id="cards"></div></div><aside id="spec"></aside></div>
 <footer><button id="back" data-b="B">Back</button><i></i><button id="drivethis" class="go"></button></footer></section>
 
 <section id="pause" class="page" hidden aria-label="Paused"><div>

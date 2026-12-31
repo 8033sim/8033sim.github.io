@@ -1,6 +1,6 @@
 # 8033 SIM
 
-A 3D driving sim of the 2019 FRC game, Destination: Deep Space. It runs in the browser: 6 robots, single player, or up to 3 against 3 with a room code. Made for driver practice by FRC team 8033. Not an official FIRST product.
+A 3D driving sim of the 2019 FRC game, Destination: Deep Space. It runs in the browser: 6 robots of real teams and 22 robot archetypes, single player, or up to 3 against 3 with a room code. Made for driver practice by FRC team 8033. Not an official FIRST product.
 
 ## Run it on your computer
 ```bash
@@ -18,10 +18,13 @@ Then open http://localhost:8080. Or open `dist/DeepSpaceSim.html` with a double-
 | Folder | What |
 |---|---|
 | `src` | the game: physics, robots, field, pages, keys |
+| `bots` | the ported robots, made by `tools/port.mjs` |
 | `server` | the game server |
 | `data` | field and robot shapes |
 | `test` | tests, `npm test` |
 | `aws` | puts the server on AWS |
+
+How to put a new robot into the sim: [PORTING.md](PORTING.md).
 
 Controls, robots, sources, guesses and known faults: [NOTE.md](NOTE.md).
 

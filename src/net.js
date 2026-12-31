@@ -7,7 +7,7 @@ export const COUNTDOWN = 3 * RATE; // ticks before a match starts
 export const SHARE = 2; // the server sends the match every second tick
 /** Values that a driver can change, with their limits. */
 export const LIMITS = { weight: [60, 125], ratio: [4.5, 9], amps: [30, 120], turn: [180, 900], steer: [300, 1800], grip: [0.6, 1.5], ramp: [0, 40], slow: [15, 80] };
-const J = ['turret', 'lift', 'arm', 'wrist', 'jaw', 'mouth'], POSES = new Set(ROBOTS.flatMap(r => Object.keys(r.poses)));
+const OWN = ['feed', 'carry', 'hcarry'], POSES = new Set(ROBOTS.flatMap(r => Object.keys(r.poses)).filter(p => !OWN.includes(p))); // a driver cannot ask for the poses that a robot takes by itself
 const n4 = v => Math.round(v * 1e4), n3 = v => Math.round(v * 1e3), n1 = v => Math.round(v * 10), num = (v, a, b, or) => Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : or;
 
 // --- the driver: [tick, x, z, turn, flags, ...what was pressed]
@@ -30,12 +30,12 @@ export const REST = [0, 0, 0, 0, 8 + 16];
 // --- the match
 export function packRobot(g) {
   const b = g.sim.body, p = b.translation(), q = b.rotation(), v = b.linvel(), w = b.angvel(), c = g.sim.cmd, h = g.sim.held;
-  return [g.id, n4(p.x), n4(p.y), n4(p.z), n4(q.x), n4(q.y), n4(q.z), n4(q.w), n3(v.x), n3(v.y), n3(v.z), n3(w.x), n3(w.y), n3(w.z), h === null ? null : n4(h), g.pose, (g.flip && 1) | (g.sim.gear && 2) | (g.sucking && 4) | (c.robot && 8) | (c.slow && 16),
-    n3(c.x), n3(c.z), n3(c.turn), c.face === null ? null : n4(c.face), c.nudge ? n3(c.nudge[0]) : 0, c.nudge ? n3(c.nudge[1]) : 0, n3(c.limit), ...J.map(k => n1(g.j[k].to)), ...J.map(k => n1(g.j[k].at)), g.count, g.points];
+  return [g.id, n4(p.x), n4(p.y), n4(p.z), n4(q.x), n4(q.y), n4(q.z), n4(q.w), n3(v.x), n3(v.y), n3(v.z), n3(w.x), n3(w.y), n3(w.z), h === null ? null : n4(h), g.pose, (g.flip & 1) | (g.flip >> 1 & 3) << 5 | (g.sim.gear && 2) | (g.sucking && 4) | (c.robot && 8) | (c.slow && 16),
+    n3(c.x), n3(c.z), n3(c.turn), c.face === null ? null : n4(c.face), c.nudge ? n3(c.nudge[0]) : 0, c.nudge ? n3(c.nudge[1]) : 0, n3(c.limit), g.count, g.points, ...Object.values(g.j).map(j => n1(j.to)), ...Object.values(g.j).map(j => n1(j.at))]; // each robot has its own number of joints
 }
 export function readRobot(a) {
-  const f = a[16], d = v => v / 1e4, m = v => v / 1e3;
-  return { id: a[0], p: a.slice(1, 4).map(d), q: a.slice(4, 8).map(d), v: a.slice(8, 11).map(m), w: a.slice(11, 14).map(m), held: a[14] === null ? null : d(a[14]), pose: a[15], flip: !!(f & 1), gear: !!(f & 2), sucking: !!(f & 4), cmd: { robot: !!(f & 8), slow: !!(f & 16), x: m(a[17]), z: m(a[18]), turn: m(a[19]), face: a[20] === null ? null : d(a[20]), nudge: a[21] || a[22] ? [m(a[21]), m(a[22])] : null, limit: m(a[23]) }, to: a.slice(24, 30).map(v => v / 10), at: a.slice(30, 36).map(v => v / 10), count: a[36], points: a[37] };
+  const f = a[16], d = v => v / 1e4, m = v => v / 1e3, joints = a.slice(26).map(v => v / 10), n = joints.length / 2;
+  return { id: a[0], p: a.slice(1, 4).map(d), q: a.slice(4, 8).map(d), v: a.slice(8, 11).map(m), w: a.slice(11, 14).map(m), held: a[14] === null ? null : d(a[14]), pose: a[15], flip: (f & 1) | (f >> 5 & 3) << 1, gear: !!(f & 2), sucking: !!(f & 4), cmd: { robot: !!(f & 8), slow: !!(f & 16), x: m(a[17]), z: m(a[18]), turn: m(a[19]), face: a[20] === null ? null : d(a[20]), nudge: a[21] || a[22] ? [m(a[21]), m(a[22])] : null, limit: m(a[23]) }, to: joints.slice(0, n), at: joints.slice(n), count: a[24], points: a[25] };
 }
 /** The pieces that changed since the last message. sent: what the players know already. */
 export function packPieces(f, sent, full) {

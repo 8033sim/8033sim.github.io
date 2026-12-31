@@ -1,9 +1,9 @@
+import { NAMES, AIMS } from './rig.js';
+import { BOTS } from '../bots/index.js';
 // The robots. One entry has everything that differs: frame, drive, joints, poses, how it takes and places game pieces, and its block model.
 // Inches, degrees, seconds. "pub" lists what comes from the team itself (binder, released CAD or robot code). All other numbers are guesses.
 // Joints: [speed, acceleration, low, high]. A pose: lift, tilt of the tool against the floor, out = speed of the ball (m/s).
 // Tools: the wrist sits at base = [forward, up] on the lift. hold and panel = [forward, up, turn] from the wrist, along the tool.
-const NAMES = { stow: 'Stowed', floor: 'Floor intake', load: 'Loading station', ship: 'Cargo ship', r1: 'Rocket low', r2: 'Rocket middle', r3: 'Rocket high', hload: 'Panel station', h1: 'Hatch low', h2: 'Hatch middle', h3: 'Hatch high', hship: 'Ship hatch' };
-const AIMS = { load: 'load', ship: 'ship', r1: 1, r2: 2, r3: 3, hload: 'hload', h1: 1, h2: 2, h3: 3, hship: 'ship' };
 const poses = list => Object.fromEntries(Object.entries(list).map(([k, [lift, tilt, out, more]]) => [k, { name: NAMES[k], lift, arm: 0, tilt, out: out ?? undefined, aim: AIMS[k], panel: /^h/.test(k) && k !== 'hload', ...more }]));
 const JAW = [8, 60, 0, 1], STILL = [1, 1, 0, 0];
 
@@ -16,7 +16,7 @@ const chassis = (l, w, color, pan = '#c4cbcf') => [box('base', [l, 2, 1], [0, 3.
 /** Suction cup or wheels at the end of a tool. */
 const cup = (x, y, z, color = '#23292d') => rod('tool', 1.7, 1.6, [x, y, z], color, 'x');
 
-export const ROBOTS = [
+const TEAMS = [
   { id: '254', team: '254', robot: 'Backlash', by: 'The Cheesy Poofs',
     line: 'Turret, elevator and arm. Scores to any side without turning.', scores: 'any side',
     size: { l: 27.5, w: 28 }, set: { drive: 'swerve', motor: 'Kraken X60', weight: 125, ratio: 6.75, wheel: 4, amps: 80 }, real: 'tank',
@@ -106,4 +106,6 @@ export const ROBOTS = [
       box('tool', [15, 1.6, 1.6], [7, 0, 0], '#15191b'), rod('tool', 2.6, 2.4, [15.6, 0, 0], '#c9de3a', 'x'), rod('tool', 3.6, 0.8, [17.1, 0, 0], '#d9532c', 'x'), ...pair(z => rod('tool', 1.3, 1, [17.8, 0, z], '#23292d', 'x'), 5.4), box('tool', [0.8, 1, 12], [16.8, 0, 0], '#15191b'),
       ...pair(z => box('mouth', [17, 1.5, 0.4], [8, 0, z], '#dfe8ec'), 8.6), rod('mouth', 1.2, 17, [16, 0, 0], '#35d06a')], hinge: [8, 13, 0, 80] },
 ];
+/** Teams first, then the ported robots. A robot without a group is a robot of a team. */
+export const ROBOTS = [...TEAMS, ...BOTS], GROUPS = ['Teams', ...new Set(BOTS.map(r => r.group))], groupOf = r => r.group ?? 'Teams';
 export const robotById = id => ROBOTS.find(r => r.id === id) ?? ROBOTS[0];

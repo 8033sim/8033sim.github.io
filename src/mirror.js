@@ -4,12 +4,13 @@ import { DT } from './drive.js';
 import { SUB, RATE, SHARE, packInput, readRobot, steer, REST } from './net.js';
 import { BALL } from './game.js';
 
-const KEEP = 160, TICK = 1 / RATE, J = ['turret', 'lift', 'arm', 'wrist', 'jaw', 'mouth'], clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const KEEP = 160, TICK = 1 / RATE, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 const inv = q => [-q[0], -q[1], -q[2], q[3]], unit = q => { const n = Math.hypot(...q) || 1; return q.map(v => v / n); }, a3 = v => [v.x, v.y, v.z], a4 = q => [q.x, q.y, q.z, q.w], o3 = v => ({ x: v[0], y: v[1], z: v[2] }), o4 = q => ({ x: q[0], y: q[1], z: q[2], w: q[3] });
 const plus = (a, b, k = 1) => a.map((v, i) => v + b[i] * k), minus = (a, b) => a.map((v, i) => v - b[i]), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Small errors go away over a few messages. Against a wall or a ball a full correction would bounce back and forth. */
+const joints = (g, s, f) => { const l = Object.values(g.j); if (l.length === s.to.length) l.forEach((j, i) => f(j, s.to[i], s.at[i])); };
 const soft = far => clamp((far - 0.04) / 0.16, 0.25, 1), share = (q, k) => { if (q[3] < 0) q = q.map(v => -v); return unit([q[0] * k, q[1] * k, q[2] * k, 1 - (1 - q[3]) * k]); };
 
 export class Mirror {
@@ -60,7 +61,7 @@ export class Mirror {
       const g = f.robots.find(g => g.id === s.id), w = h?.r[s.id]; if (!g) continue; if (g.puppet) this.pose(g, s); if (g === this.me) { g.count = s.count; g.points = s.points; } if (!ok || !w) continue;
       this.fix(g, s, w, T); if (g !== this.me) continue;
       if (s.held !== null && w.held !== null && g.sim.held !== null && Math.abs(wrap(g.sim.held - w.held)) < 1e-6) { const d = wrap(s.held - w.held); if (Math.abs(d) > 0.001) { g.sim.held += d; for (let k = T; k <= this.tick; k++) { const r = this.hist[k % KEEP]?.r[g.id]; if (r && r.held !== null) r.held += d; } } }
-      this.poseMiss = s.pose !== w.pose && g.pose === w.pose ? this.poseMiss + 1 : 0; if (this.poseMiss > 3 && g.poses[s.pose]) { this.poseMiss = 0; g.pose = s.pose; g.next = g.back = null; J.forEach((k, i) => { g.j[k].to = s.to[i]; }); }
+      this.poseMiss = s.pose !== w.pose && g.pose === w.pose ? this.poseMiss + 1 : 0; if (this.poseMiss > 3 && g.poses[s.pose]) { this.poseMiss = 0; g.pose = s.pose; g.next = g.back = null; joints(g, s, (j, to) => { j.to = to; }); }
       this.flipMiss = s.flip !== w.flip && g.flip === w.flip ? this.flipMiss + 1 : 0; if (this.flipMiss > 3) { this.flipMiss = 0; g.flip = s.flip; }
     }
     if (ok) f.all.forEach((b, i) => this.piece(b, i, h, T, ahead)); f.score = f.sum();
@@ -71,9 +72,9 @@ export class Mirror {
     f.all.forEach((b, i) => { if (this.codes[i] !== f.code(b)) f.setCode(b, this.codes[i]); if (this.codes[i] === 1) this.lay(b, this.where[i], 0); this.miss[i] = 0; });
     for (const r of robots) { const g = f.robots.find(g => g.id === r.id); if (!g) continue; this.place(g, r); this.pose(g, r); if (g === this.me) g.back = g.next = null; } this.off.fill(0); f.score = f.sum(); this.hist = new Array(KEEP);
   }
-  place(g, r) { const b = g.sim.body; b.setTranslation(o3(r.p), true); b.setRotation(o4(unit(r.q)), true); b.setLinvel(o3(r.v), true); b.setAngvel(o3(r.w), true); g.sim.held = null; J.forEach((k, i) => { g.j[k].at = r.at[i]; g.j[k].v = 0; }); g.off = { p: [0, 0, 0], q: [0, 0, 0, 1] }; }
+  place(g, r) { const b = g.sim.body; b.setTranslation(o3(r.p), true); b.setRotation(o4(unit(r.q)), true); b.setLinvel(o3(r.v), true); b.setAngvel(o3(r.w), true); g.sim.held = null; joints(g, r, (j, to, at) => { j.at = at; j.v = 0; }); g.off = { p: [0, 0, 0], q: [0, 0, 0, 1] }; }
   /** What another driver does: his robot goes on doing it until the next message. */
-  pose(g, s) { if (g.poses[s.pose]) g.pose = s.pose; g.flip = s.flip; g.sucking = s.sucking; g.sim.gear = s.gear; Object.assign(g.sim.cmd, s.cmd); g.count = s.count; g.points = s.points; if (g.puppet) g.sim.held = s.held; J.forEach((k, i) => { g.j[k].to = s.to[i]; g.j[k].at += (s.at[i] - g.j[k].at) * 0.12; }); }
+  pose(g, s) { if (g.poses[s.pose]) g.pose = s.pose; g.flip = s.flip; g.sucking = s.sucking; g.sim.gear = s.gear; Object.assign(g.sim.cmd, s.cmd); g.count = s.count; g.points = s.points; if (g.puppet) g.sim.held = s.held; joints(g, s, (j, to, at) => { j.to = to; j.at += (at - j.at) * 0.12; }); }
   fix(g, s, w, T) {
     const b = g.sim.body, full = minus(s.p, w.p), part = soft(Math.hypot(...full)), dp = full.map(v => v * part), dv = minus(s.v, w.v), dw = minus(s.w, w.w), dq = share(unit(mul(unit(s.q), inv(w.q))), part), far = Math.hypot(...full), turn = 2 * Math.acos(Math.min(1, Math.abs(dq[3]))); this.stats.error += (far - this.stats.error) * 0.05; if (g === this.me) this.stats.worst = Math.max(this.stats.worst, far);
     if (far > 1.2) { this.place(g, s); const o = this.hist; for (let k = T; k <= this.tick; k++) if (o[k % KEEP]) delete o[k % KEEP].r[g.id]; return; }
@@ -88,7 +89,7 @@ export class Mirror {
     const want = this.codes[i], was = h.code[i], now = this.f.code(b);
     if (want !== was) { // the server has it somewhere else. If this browser moved it after that moment, wait for the answer to that
       if (now !== was) { this.miss[i] = 0; return; } const mine = want === 100 + this.me.id || was === 100 + this.me.id || b.by === this.me; if (++this.miss[i] < (mine ? 5 : 1)) return;
-      this.miss[i] = 0; if (mine) this.stats.wrong++; this.f.setCode(b, want); if (want === 1) this.lay(b, this.where[i], Math.min(ahead, 0.25)); else if (want === 100 + this.me.id) { this.me.busy = this.f.t + (this.me.spec.handoff ?? 0); this.me.back = this.f.t + 0.1; } return;
+      this.miss[i] = 0; if (mine) this.stats.wrong++; this.f.setCode(b, want); if (want === 1) this.lay(b, this.where[i], Math.min(ahead, 0.25)); else if (want === 100 + this.me.id) { this.me.busy = this.f.t + (this.me.rig ? this.me.pose === 'floor' && this.me.poses.feed ? this.me.rig.feed : 0 : this.me.spec.handoff ?? 0); this.me.back = this.f.t + 0.1; } return;
     }
     this.miss[i] = 0; if (want !== 1 || now !== 1 || b.since > h.t) return; const s = this.where[i], o = i * 6, dp = [0, 1, 2].map(k => s.p[k] - h.pos[o + k]), dv = [0, 1, 2].map(k => s.v[k] - h.pos[o + 3 + k]), far = Math.hypot(...dp), fast = Math.hypot(...dv); if (far < 0.004 && fast < 0.05) return;
     if (b.pile !== null) { if (far < 0.03) return; const n = b.pile; for (const x of this.f.balls) if (x.pile === n) { x.pile = null; x.body.setBodyType(this.f.R.RigidBodyType.Dynamic, true); } }

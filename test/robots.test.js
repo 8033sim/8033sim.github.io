@@ -1,4 +1,4 @@
-// The same tasks for every robot. ROBOT=1323 node --test test/robots.test.js runs one of them.
+// The same tasks for every robot of a team. bots.test.js has the ported ones. ROBOT=1323 node --test test/robots.test.js runs one of them.
 import test from 'node:test'; import assert from 'node:assert/strict'; import RAPIER from '@dimforge/rapier3d-compat';
 import { DriveSim, DT, normal } from '../src/drive.js'; import { Game } from '../src/game.js'; import { ROBOTS } from '../src/robots.js'; import { IN, HALF_L } from '../src/field.js';
 await RAPIER.init();
@@ -18,8 +18,8 @@ const attack = (g, at, n, key, side, off, back) => {
 };
 const where = g => `robot ${pos({ body: g.sim.body }).join(' ')} heading ${(g.sim.heading * 57.3).toFixed(0)} plate ${g.world(g.reach().plate).map(v => Math.round(v / IN)).join(' ')} ball ${g.world(g.reach().hold).map(v => Math.round(v / IN)).join(' ')} lift ${g.j.lift.at.toFixed(0)}`;
 
-for (const spec of ROBOTS) {
-  if (process.env.ROBOT && process.env.ROBOT !== spec.id) continue;
+for (const spec of ROBOTS.filter(r => !r.rig)) {
+  if (process.env.ROBOT && !process.env.ROBOT.split(',').includes(spec.id)) continue;
   const ends = spec.flip ? [false, true] : [false];
   for (const [kind, twin] of [['cargo', k => k], ['panel', k => ({ r1: 'h1', r2: 'h2', r3: 'h3', ship: 'hship' })[k]]]) for (const key of ['r1', 'r2', 'r3', 'ship']) {
     const level = { r1: 1, r2: 2, r3: 3, ship: 'ship' }[key], can = !!spec.poses[twin(key)];

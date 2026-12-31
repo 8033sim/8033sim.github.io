@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "port": "node tools/port.mjs",
     "site": "node build.mjs && node tools/site.mjs",
     "test": "node --test test/"
   },

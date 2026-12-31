@@ -13,6 +13,6 @@ export const PADS = [
   ['Rocket and ship', [['Rocket low', 'A'], ['Rocket middle', 'B'], ['Rocket high', 'Y'], ['Cargo ship', 'X'], ['Align to the left hatch', 'LB', 'hold'], ['Align to the right hatch', 'RB', 'hold'], ['Cargo / hatch panels', 'D-pad down'], ['Intake mode, floor or station', 'D-pad right'], ['Stow arm', 'D-pad left']], STOW],
   ['Camera', [['Flip camera', 'Press right stick']]],
   ['Game', [['Pause', 'Back'], ['Restart match', 'Start']]],
-  ['Menus', [['Move', 'Left stick', 'D-pad'], ['Select', 'A'], ['Back', 'B'], ['Next tab', 'LB', 'RB'], ['Scroll', 'Right stick']]],
+  ['Menus', [['Move', 'Left stick', 'D-pad'], ['Select', 'A'], ['Back', 'B'], ['Next tab, or teams / archetypes', 'LB', 'RB'], ['Scroll', 'Right stick']]],
 ];
 export const sheet = list => list.map(([title, rows, note]) => `<h2>${title}</h2><div class="card rows">${rows.map(([name, ...caps]) => `<div class="row"><span>${name}</span><span class="caps">${caps.map(c => c === 'hold' ? '<i>hold</i>' : `<kbd>${c}</kbd>`).join('')}</span></div>`).join('')}</div>${note ? `<p class="note">${note}</p>` : ''}`).join('');

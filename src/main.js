@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { DriveSim, DT, normal } from './drive.js';
-import { ROBOTS, robotById } from './robots.js';
+import { ROBOTS, GROUPS, groupOf, robotById } from './robots.js';
 import { IN, HALF_L } from './field.js';
 import { makeScene } from './scene.js';
 import { Game } from './game.js';
@@ -48,7 +48,7 @@ async function await0() {
   const check = spot => { const at = fits(spot, view.team, spec.size, ground); return at && mates().some(o => clash(at, spec.size, place(o.spot, o.side), o.size)) ? null : at; }, spot = () => view.spot && check(view.spot) ? view.spot : home(view.station);
   const reset = () => { const p = fits(spot(), view.team, spec.size, ground); sim.reset(p.x * IN, p.z * IN, p.heading, p.y * IN + 0.002); last = now = pose(); };
   const field = () => { game.newField(view.clock); slow = false; reset(); };
-  const pose = () => { const t = sim.body.translation(), r = sim.body.rotation(), j = game.j; return { p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: [j.turret.at, j.lift.at, j.arm.at, j.wrist.at, j.jaw.at, j.mouth.at], c: game.panels.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), b: game.balls.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), o: [...others.values()].map(o => { const t = o.game.me, r = o.game.sim.body.rotation(), j = o.game.j; return { o, p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: [j.turret.at, j.lift.at, j.arm.at, j.wrist.at, j.jaw.at, j.mouth.at] }; }) }; };
+  const pose = () => { const t = sim.body.translation(), r = sim.body.rotation(), j = game.j; return { p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: Object.values(j).map(v => v.at), c: game.panels.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), b: game.balls.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), o: [...others.values()].map(o => { const t = o.game.me, r = o.game.sim.body.rotation(), j = o.game.j; return { o, p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: Object.values(j).map(v => v.at) }; }) }; };
   let last = pose(), now = last, bank = 0, before = performance.now(), fps = 60, slowed = 0, slow = false, hatch = false, feed = false, stats = false, noteUntil = 0, heard = null, jump = true;
   const say = t => { $('toast').textContent = t; $('toast').className = 'on'; noteUntil = performance.now() + 1300; };
 
@@ -61,10 +61,11 @@ async function await0() {
   const option = (list, label, values, get, put, small, locked) => { const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<span>${label}${small ? `<small>${small}</small>` : ''}</span><div class="seg" role="group" aria-label="${label}">${values.map(([v, t]) => `<button data-v="${v}" aria-pressed="${`${v}` === `${get()}`}">${t}</button>`).join('')}</div>`; for (const b of r.querySelectorAll('button')) { b.disabled = !!locked; b.onclick = () => { for (const o of b.parentNode.children) o.setAttribute('aria-pressed', o === b); put(b.dataset.v); store(); }; } list.append(r); };
   const ON = [['off', 'Off'], ['on', 'On']], yes = v => v ? 'on' : 'off';
   const colors = () => { const c = ['var(--blue)', 'var(--red)']; if (view.team === 'red') c.reverse(); document.body.style.setProperty('--side', c[0]); document.body.style.setProperty('--other', c[1]); };
-  const posed = b => { const r = b.spec, p = r.poses.r2 ?? r.poses.r1; b.set(0, p.lift, p.arm, p.tilt - p.arm, 0, 0); const old = sim.robot, own = { ...sim.set }; sim.setRobot(r); b.setWheels(sim.modules, sim.radius); sim.setRobot(old, own); };
+  /** The pose in the pictures. tools/port.mjs measures ported robots in the same one. */
+  const posed = b => { const r = b.spec, q = r.poses, p = q.r2 ?? q.h2 ?? q.r1 ?? q.h1; if (r.rig) b.set(...Object.keys(r.joints).map(k => p.ways[0].to[k])); else b.set(0, p.lift, p.arm, p.tilt - p.arm, 0, 0); const old = sim.robot, own = { ...sim.set }; sim.setRobot(r); b.setWheels(sim.modules, sim.radius); sim.setRobot(old, own); };
   const still = matchMedia('(prefers-reduced-motion: reduce)'), small = $('thumb');
   /** The robots on the pages turn slowly. */
-  const turning = (p, t) => { const l = p === 'title' ? [{ canvas: $('big'), spec, back: '#020e12' }] : p === 'room' ? [{ canvas: net ? small : $('shot'), spec, back: '#0f262c' }] : p === 'robots' ? cards.map((c, i) => ({ canvas: c.firstChild, spec: ROBOTS[i], back: '#07181d', all: ROBOTS })) : null; if (l) s.turntable(l, still.matches ? 0 : t * 0.0006, posed); };
+  const turning = (p, t) => { const l = p === 'title' ? [{ canvas: $('big'), spec, back: '#020e12' }] : p === 'room' ? [{ canvas: net ? small : $('shot'), spec, back: '#0f262c' }] : p === 'robots' ? shown().map(c => ({ canvas: c.firstChild, spec: robotById(c.dataset.id), back: '#07181d', all: inGroup() })) : null; if (l) s.turntable(l, still.matches ? 0 : t * 0.0006, posed); };
   /** Builds lists again. The highlight stays on the same button. */
   const keep = f => { const e = document.activeElement, g = e.closest?.('[role=group]'), name = g ? `[role=group][aria-label="${g.getAttribute('aria-label')}"] [data-v="${e.dataset.v}"]` : e.getAttribute?.('aria-label') && !e.id ? `${e.tagName}[aria-label="${e.getAttribute('aria-label')}"]` : ''; f(); if (!e.isConnected) (name && $(page())?.querySelector(name) || $(page())?.querySelector('.go'))?.focus({ preventScroll: true }); };
   const draw = () => keep(() => {
@@ -82,16 +83,16 @@ async function await0() {
       const e = r.querySelector('input'), o = r.querySelector('output'), show = () => { o.textContent = `${+(+set[name]).toFixed(2)} ${unit}`; e.style.setProperty('--v', `${(set[name] - lo) / (hi - lo) * 100}%`); };
       e.value = set[name]; show(); e.oninput = () => { set[name] = +e.value; show(); sim.configure(set); store(); }; list.append(r);
     }
-    $('about').textContent = `${spec.team} ${spec.robot}. From the team: ${spec.pub[0].toLowerCase() + spec.pub.slice(1)} The rest is guessed.${spec.real === set.drive ? '' : ` The real robot had ${spec.real} drive.`}`;
+    $('about').textContent = `${spec.rig ? `${spec.team} ${spec.robot}. ${spec.pub}` : `${spec.team} ${spec.robot}. From the team: ${spec.pub[0].toLowerCase() + spec.pub.slice(1)}`} The rest is guessed.${spec.real === set.drive ? '' : ` The real robot had ${spec.real} drive.`}`;
     setup();
   });
   /** The setup of the match. */
   const setup = () => keep(() => {
-    $('team').textContent = spec.team; $('by').textContent = spec.by; $('line').textContent = spec.robot;
+    $('team').textContent = spec.team; $('by').textContent = spec.by; $('line').textContent = under(spec);
     for (const b of $('sides').children) { b.classList.toggle('now', b.dataset.side === view.team); b.setAttribute('aria-pressed', b.dataset.side === view.team); }
     const o = $('options'); o.textContent = '';
     if (!net) option(o, 'Driver station', [[1, 1], [2, 2], [3, 3]], () => view.station, v => { view.station = +v; spotted(); });
-    option(o, 'Robot starts with', [['panel', 'Hatch panel'], ['cargo', 'Cargo']], () => view.hold, v => { view.hold = game.start.hold = v; });
+    if (!spec.only) option(o, 'Robot starts with', [['panel', 'Hatch panel'], ['cargo', 'Cargo']], () => view.hold, v => { view.hold = game.start.hold = v; });
     option(o, 'Ship side bays start with', [['cargo', 'Cargo'], ['panels', 'Null panels']], () => view.ship, v => { view.ship = game.start.ship = v; if (net) net.say({ k: 'opts', ship: view.ship, clock: view.clock }); }, '', !boss());
     option(o, 'Game clock', ON, () => yes(view.clock), v => { view.clock = v === 'on'; if (net) net.say({ k: 'opts', ship: view.ship, clock: view.clock }); }, view.clock ? '' : 'Off: practice without an end', !boss());
     lobby(); spotted();
@@ -163,19 +164,23 @@ async function await0() {
     store(); spec = robotById(id); view.robot = id; for (const k in set) delete set[k]; Object.assign(set, normal(spec), sets[id]);
     sim.setRobot(spec, set); game.use(); helpers(); s.use(spec); s.setWheels(sim); field(); open('robots', false); draw(); store(); $('start').focus({ preventScroll: true });
   };
+  // the list shows one group at a time: the robots of teams, or a set of ported ones
+  let group = groupOf(spec); const under = r => r.kind ?? r.robot, inGroup = () => ROBOTS.filter(r => groupOf(r) === group), shown = () => cards.filter(c => !c.hidden);
+  const showGroup = g => { group = g; for (const c of cards) c.hidden = groupOf(robotById(c.dataset.id)) !== g; for (const b of $('groups').children) b.setAttribute('aria-pressed', b.dataset.v === g); $('many').textContent = shown().length; };
+  const turnGroup = n => () => swapGroup(GROUPS[(GROUPS.indexOf(group) + n + GROUPS.length) % GROUPS.length]), swapGroup = g => { if (g === group) return; showGroup(g); const c = shown().find(c => c.dataset.id === spec.id) ?? shown()[0]; mark(c.dataset.id); $('robots').scrollTop = 0; c.focus({ preventScroll: true }); };
   let marked = null; // the robot whose data is on the right; Drive takes it
   const mark = id => {
-    marked = robotById(id); const r = marked, n = ['r1', 'r2', 'r3'].filter(k => r.poses[k]).length, v = speed(r), bar = (k, t, part) => `<div><dt>${k}</dt><dd>${t}</dd>${part === undefined ? '' : `<span class="bar" style="--v:${Math.round(Math.min(1, part) * 100)}%"></span>`}</div>`;
+    marked = robotById(id); const r = marked, v = speed(r), rows = [['cargo', 'r'], ['panels', 'h']].map(([what, k]) => [what, ['low', 'middle', 'high'].filter((_, i) => r.poses[k + (i + 1)])]).filter(([, l]) => l.length), same = r.rig && rows.length === 2 && `${rows[0][1]}` !== `${rows[1][1]}` ? rows : [['', rows[0][1]]], bar = (k, t, part) => `<div><dt>${k}</dt><dd>${t}</dd>${part === undefined ? '' : `<span class="bar" style="--v:${Math.round(Math.min(1, part) * 100)}%"></span>`}</div>`;
     cards.forEach(c => { c.classList.toggle('now', c.dataset.id === id); c.setAttribute('aria-pressed', c.dataset.id === id); }); $('drivethis').textContent = `Drive ${r.team}`;
-    $('spec').innerHTML = `<div class="card id"><p>Robot<span>${view.team === 'blue' ? 'Blue' : 'Red'} alliance</span></p><div><strong>${r.team}</strong><b>${r.by}</b><i>${r.robot}</i></div></div><div class="card bars"><h2>Spec</h2><dl>${bar('Speed', `${v.toFixed(1)} ft/s, ${r.set.drive}`, v / 20)}${bar('Rocket', n === 3 ? 'low, middle, high' : 'low only', n / 3)}${bar('Weight', `${r.set.weight} lb`, r.set.weight / 125)}${bar('Scores to', r.scores)}${bar('From the floor', r.disc ? 'cargo and panels' : 'cargo')}</dl><p>${r.line}</p></div>`;
+    $('spec').innerHTML = `<div class="card id"><p>Robot<span>${view.team === 'blue' ? 'Blue' : 'Red'} alliance</span></p><div><strong>${r.team}</strong><b>${r.by}</b><i>${under(r)}</i></div></div><div class="card bars"><h2>Spec</h2><dl>${bar('Speed', `${v.toFixed(1)} ft/s, ${r.set.drive}`, v / 20)}${same.map(([what, l]) => bar(what ? `Rocket, ${what}` : 'Rocket', l.length === 1 ? `${l[0]} only` : l.join(', '), l.length / 3)).join('')}${bar('Weight', `${r.set.weight} lb`, r.set.weight / 125)}${bar('Scores to', r.scores)}${bar('From the floor', !r.rig ? r.disc ? 'cargo and panels' : 'cargo' : r.disc ? 'panels' : r.mouth ? 'cargo' : 'nothing')}${r.only ? bar('Takes', r.only === 'panel' ? 'only hatch panels' : 'only cargo') : ''}</dl><p>${r.line}</p>${r.good ? `<p><b>Good</b> ${r.good}</p>` : ''}${r.weak ? `<p><b>Weak</b> ${r.weak}</p>` : ''}${r.rig ? '<p><b>Climbs</b> are not in the sim.</p>' : ''}</div>`;
   };
-  const pick = () => { open('robots', true); mark(spec.id); const c = cards.find(c => c.dataset.id === spec.id); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest' }); };
+  const pick = () => { open('robots', true); showGroup(groupOf(spec)); mark(spec.id); const c = cards.find(c => c.dataset.id === spec.id); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest' }); };
   $('change').onclick = pick; $('back').onclick = () => { open('robots', false); $('change').focus({ preventScroll: true }); }; $('drivethis').onclick = () => choose(marked.id);
   const speed = r => { const old = sim.robot, own = { ...sim.set }; sim.setRobot(r); const v = sim.motor().free / FT; sim.setRobot(old, own); return v; };
-  const buildCards = () => { ROBOTS.forEach(r => { const b = document.createElement('button'); b.className = 'robot'; b.dataset.id = r.id; b.innerHTML = `<canvas aria-hidden="true"></canvas><span><strong>${r.team}</strong><b>${r.by}</b>${r.robot}</span>`; b.onclick = () => mark(r.id); b.ondblclick = () => choose(r.id); b.onfocus = () => mark(r.id); cards.push(b); $('cards').append(b); }); $('many').textContent = ROBOTS.length; };
+  const buildCards = () => { ROBOTS.forEach(r => { const b = document.createElement('button'); b.className = 'robot'; b.dataset.id = r.id; b.innerHTML = `<canvas aria-hidden="true"></canvas><span><strong>${r.team}</strong><b>${r.by}</b>${under(r)}</span>`; b.onclick = () => mark(r.id); b.ondblclick = () => choose(r.id); b.onfocus = () => mark(r.id); cards.push(b); $('cards').append(b); }); $('groups').hidden = GROUPS.length < 2; for (const g of GROUPS) { const b = document.createElement('button'); b.dataset.v = b.textContent = g; b.onclick = () => swapGroup(g); $('groups').append(b); } showGroup(group); };
   // --- keys and buttons. The same one does something else on each page
   const tap = (codes, drive, menus = {}) => { for (const c of codes.split(' ')) onTap(c, e => { const p = page(); p ? menus[p]?.(e) : drive?.(e); }); };
-  const mode = on => { hatch = on; say(on ? 'Hatch panels' : 'Cargo'); }, swap = () => { if (hatch) return say('Only for cargo'); if (!spec.poses.load) return say('This robot takes cargo from the floor'); feed = !feed; say(feed ? 'Intake: station' : 'Intake: floor'); };
+  const mode = on => { if (spec.only) return say(`This robot only takes ${spec.only === 'panel' ? 'hatch panels' : 'cargo'}`); hatch = on; say(on ? 'Hatch panels' : 'Cargo'); }, panels = () => (spec.only ? spec.only === 'panel' : hatch), swap = () => { if (panels()) return say('Only for cargo'); if (!spec.poses.load) return say('This robot takes cargo from the floor'); if (!spec.poses.floor) return say('This robot takes cargo from the station'); feed = !feed; say(feed ? 'Intake: station' : 'Intake: floor'); };
   const go = name => () => { const n = name === 'stow' ? name : game.toggle(name); if (mirror) mirror.press(n); else if (!game.over) game.choose(n); };
   const turnTab = n => () => { const l = [...$('tabs').children], i = l.findIndex(b => b.getAttribute('aria-selected') === 'true'), b = l[(i + n + l.length) % l.length]; tab(b.dataset.tab); b.focus({ preventScroll: true }); };
   const menu = menus({ page, plan: $('plan'), turn: a => map.turn(a), move: (x, y) => { const p = spot(), k = side(); map.move(p.d + k * x, p.z + k * y); } }), every = f => Object.fromEntries(PAGES.map(p => [p, f]));
@@ -183,7 +188,7 @@ async function await0() {
   const out = () => { if (!menu.release()) ({ pause: () => only(), panel: back, robots: () => $('back').click(), multi: () => { if (!net) $('mback').click(); }, room: () => { if (!net) title(); } })[page()]?.(); };
   tap('Digit1 KeyU', go('r1')); tap('Digit2 KeyI', go('r2')); tap('Digit3 KeyO', go('r3')); tap('Digit4 KeyP', go('ship')); tap('KeyZ', () => mode(!hatch)); tap('KeyX', swap);
   tap('PadA', go('r1'), { ...every(menu.press), robots: () => take() || menu.press() }); tap('PadB', go('r2'), every(out)); tap('PadY', go('r3'), { room: pick }); tap('PadX', go('ship'), { room: () => team(view.team === 'blue' ? 'red' : 'blue') });
-  tap('PadDown', () => mode(!hatch)); tap('PadRight', swap); tap('PadLeft', go('stow')); tap('PadL', null, { panel: turnTab(-1) }); tap('PadR', null, { panel: turnTab(1) });
+  tap('PadDown', () => mode(!hatch)); tap('PadRight', swap); tap('PadLeft', go('stow')); tap('PadL', null, { panel: turnTab(-1), robots: turnGroup(-1) }); tap('PadR', null, { panel: turnTab(1), robots: turnGroup(1) });
   tap('Space KeyK PadScore', () => mirror ? mirror.press('!') : game.shoot());
   tap('KeyR PadStart', again, { pause: again, room: e => e.pad && start() });
   tap('Escape PadBack', pause, every(out));
@@ -216,12 +221,12 @@ async function await0() {
     const u = m.userData; m.visible = b.where !== 'none'; if (!m.visible) { u.where = 'none'; return; }
     const cargo = b.kind === 'cargo', at = b.bay;
     if (b.where === 'field') { const c = is ?? was; if (c) to.set(...(was ?? c)).lerp(put.set(...c), f); if (mirror) { const i = (cargo ? 0 : game.balls.length) + b.i, o = mirror.off; to.x += o[i * 3]; to.y += o[i * 3 + 1]; to.z += o[i * 3 + 2]; } const r = b.body.rotation(); turn.set(r.x, r.y, r.z, r.w); }
-    else if (b.where === 'held') { const h = b.owner === game ? s : others.get(b.owner?.id)?.bot; if (!h) { m.visible = false; return; } const g = cargo ? h.grip : h.plate; g.getWorldPosition(to); g.getWorldQuaternion(turn); }
+    else if (b.where === 'held') { const h = b.owner === game ? s : others.get(b.owner?.id)?.bot; if (!h) { m.visible = false; return; } const under = !!h.low && b.owner.pose === 'floor', g = under ? h.low : cargo ? h.grip : h.plate; if (!under && u.under) { u.from = m.position.clone(); u.t = t; u.slow = 350; } u.under = under; g.getWorldPosition(to); g.getWorldQuaternion(turn); }
     else if (cargo) to.set(...at.rest.map(v => v * IN));
     else { to.set(...at.at.map((v, i) => (v + at.n[i] * 0.35) * IN)); turn.setFromUnitVectors(Y, dir.set(...at.n)); }
     if (!cargo) { const mat = s.discMat[b.null ? 1 : 0]; if (m.material !== mat) m.material = mat; }
-    if (u.where !== b.where) { u.from = u.where && u.where !== 'none' && (b.where !== 'field' || u.where === 'bay') ? m.position.clone() : null; u.t = t; u.where = b.where; }
-    const k = u.from ? Math.min(1, (t - u.t) / (b.where === 'bay' ? 280 : 110)) : 1; if (k < 1) m.position.lerpVectors(u.from, to, k); else m.position.copy(to);
+    if (u.where !== b.where) { u.from = u.where && u.where !== 'none' && (b.where !== 'field' || u.where === 'bay') ? m.position.clone() : null; u.t = t; u.where = b.where; u.slow = 0; if (b.where !== 'held') u.under = false; }
+    const k = u.from ? Math.min(1, (t - u.t) / (b.where === 'bay' ? 280 : u.slow || 110)) : 1; if (k < 1) m.position.lerpVectors(u.from, to, k); else m.position.copy(to);
     m.quaternion.copy(turn);
   };
   const pieces = (f, t) => { game.balls.forEach((b, i) => show(s.cargo[i], b, last.b[i], now.b[i], f, t)); game.panels.forEach((b, i) => show(s.panels[i], b, last.c[i], now.c[i], f, t)); };
@@ -254,7 +259,7 @@ async function await0() {
     const ph = game.phase, left = Math.ceil(ph.left); text('blue', '' + game.score.blue); text('red', '' + game.score.red); text('mph', (sim.speed / FT).toFixed(1));
     text('clock', game.match ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Practice'); text('under', game.over ? 'Match over' : !game.match ? '' : mirror && !mirror.going ? 'Get ready' : !mirror && !game.running ? 'Move to start' : ph.name); board(); $('board').classList.toggle('late', game.match && ph.name === 'End game');
     text('cycle', game.cycle ? `Last cycle ${game.cycle.toFixed(1)} s` : ''); $('cycle').hidden = !game.cycle; s.around.stock(game.match ? mirror ? game.f.stocks : { blue: 11, red: 11, [view.team]: game.stock } : { blue: 12, red: 12 }); const time = $('clock').textContent; s.around.roof.visible = view.camera !== 'Top'; s.around.show({ side: view.team, station: view.station, seats: [{ side: view.team, station: view.station, team: spec.team }, ...(mirror ? mates() : [])], time: game.match ? time : '', on: (mirror ? mirror.going : game.running) && !game.over, inside: view.camera === 'Driver station' });
-    text('what', hatch ? 'Hatch panels' : 'Cargo'); $('mode').classList.toggle('on', hatch); $('feed').hidden = hatch || !spec.poses.load; text('from', feed ? 'Station' : 'Floor'); $('feed').classList.toggle('on', feed); $('fps').hidden = !stats; if (stats) text('fps', `${fps.toFixed(0)} fps`);
+    { const h = panels(), st = game.feeds; text('what', h ? 'Hatch panels' : 'Cargo'); $('mode').classList.toggle('on', h); $('feed').hidden = h || !spec.poses.load; text('from', st ? 'Station' : 'Floor'); $('feed').classList.toggle('on', st); $('mode').classList.toggle('fixed', !!spec.only); $('feed').classList.toggle('fixed', !!spec.rig && !spec.poses.floor); } $('fps').hidden = !stats; if (stats) text('fps', `${fps.toFixed(0)} fps`);
     text('pose', game.poses[game.pose].name + (!game.held ? ', empty' : game.held.kind === 'panel' ? ', panel' : ', cargo')); $('ready').hidden = !ready; text('ready', open ? 'Ready, but no panel' : 'Ready'); $('ready').className = open ? 'warn' : '';
     const n = sim.tank && sim.tankDrive.low ? (sim.gear ? 'High gear' : 'Low gear') : '', mode = game.pilot ? (game.pilot.done ? 'Aligned' : 'Aligning') : slow ? 'Slow' : n; text('note', mode); $('note').hidden = !mode; text('net', net ? net.away ? 'No connection' : `${net.ping.toFixed(0)} ms` : ''); $('net').hidden = !net;
   };

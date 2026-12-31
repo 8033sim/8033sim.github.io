@@ -1,9 +1,11 @@
-// The picture of one robot: the block CAD for 254, and block models from the table in robots.js for the others.
+// The picture of one robot: the block CAD for 254, block models from the table in robots.js for the other teams, and the meshes in bots/ for ported robots.
 import * as T from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import robotData from '../data/robot.json';
 import { IN } from './field.js';
 import { ROBOT } from './drive.js';
+import { values } from './rig.js';
+import { MESHES } from '../bots/mesh/index.js';
 
 const R = Math.PI / 180;
 function numberPlate(text) {
@@ -13,10 +15,25 @@ function numberPlate(text) {
 }
 const tire = new T.MeshStandardMaterial({ color: '#3a4348', roughness: 0.9 }), hub = new T.MeshStandardMaterial({ color: '#f28c28', roughness: 0.6 });
 
+/** Bumpers: 3 1/4 in around the frame, open in front if the robot takes cargo inside. */
+const ring = ({ l, w }, gap) => {
+  const b = ROBOT.bumper, h = ROBOT.high - ROBOT.low, y = (ROBOT.high + ROBOT.low) / 2, list = [], bar = (sx, sz, x, z) => { const g = new T.BoxGeometry(sx * IN, h * IN, sz * IN); g.translate(x * IN, y * IN, z * IN); list.push(g); };
+  bar(l, b, 0, (w + b) / 2); bar(l, b, 0, -(w + b) / 2); bar(b, w, -(l + b) / 2, 0); if (gap) for (const s of [1, -1]) bar(b, (w - gap) / 2, (l + b) / 2, s * (w + gap) / 4); else bar(b, w, (l + b) / 2, 0);
+  for (const s of [1, -1]) for (const k of [1, -1]) { const g = new T.CylinderGeometry(b * IN, b * IN, h * IN, 24); g.translate(s * l / 2 * IN, y * IN, k * w / 2 * IN); list.push(g); } return mergeGeometries(list);
+};
+const raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer, shapes = {}, UP = new T.Vector3(0, 1, 0);
+/** The meshes of a ported robot, each one with its zero point at the joint of its block. Every copy of the robot uses the same ones. */
+const shape = spec => shapes[spec.id] ??= MESHES[spec.id].lots.map(({ body, color, v, i }) => {
+  const p = Float32Array.from(new Int16Array(raw(v)), q => q / 2000), g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(new T.BufferAttribute(new Uint16Array(raw(i)), 1));
+  const out = toCreasedNormals(g, 0.6), at = spec.rig.bodies[body]?.at; if (at) out.translate(...at.map(q => -q * IN)); return { body, color, g: out };
+});
+/** How far a ported robot reaches in the pose for the picture: [to the side, up], in m. */
+export const extent = spec => spec.rig ? MESHES[spec.id].extent : null;
+
 export function makeRobot(spec, mesh64, colors) {
   const group = new T.Group(), node = {}, bumperMat = new T.MeshStandardMaterial({ color: '#888', roughness: 0.95, side: T.DoubleSide });
   const add = (name, parent, x = 0, y = 0, z = 0) => { const n = node[name] = new T.Group(); n.position.set(x * IN, y * IN, z * IN); parent.add(n); n.userData.y = n.position.y; return n; };
-  const grip = new T.Object3D(), plate = new T.Object3D();
+  const grip = new T.Object3D(), plate = new T.Object3D(), { rig } = spec, low = rig ? new T.Object3D() : null; // low: the piece in the floor intake
   if (spec.cad) {
     const chain = ['base', 'turret', 'carriage', 'arm', 'intake'], zero = { base: [0, 0, 0], ...robotData.joints };
     chain.forEach((name, i) => { const up = chain[i - 1]; add(name, up ? node[up] : group, ...(up ? zero[name].map((v, j) => v - zero[up][j]) : [0, 0, 0])); });
@@ -29,6 +46,13 @@ export function makeRobot(spec, mesh64, colors) {
     for (const s of [1, -1]) { const m = new T.Mesh(new T.BoxGeometry(12.6 * IN, 0.5 * IN, 2 * IN), plateMat); m.position.set(5.45 * IN, 0, s * 2 * IN); m.rotation.y = -s * Math.atan2(4, 10.9); node['jaw' + s].add(m); }
     const bar = new T.Mesh(new T.BoxGeometry(1.8 * IN, 0.5 * IN, 13 * IN), plateMat); bar.position.x = 2.2 * IN; node.intake.add(bar);
     node.intake.add(grip, plate);
+  } else if (rig) {
+    add('base', group); const zero = name => rig.bodies[name]?.at ?? [0, 0, 0];
+    const hang = name => node[name] ?? (() => { const { on } = rig.bodies[name], a = zero(on); return add(name, hang(on), ...zero(name).map((v, i) => v - a[i])); })();
+    for (const name in rig.bodies) hang(name).userData.home = node[name].position.clone();
+    for (const { body, color, g } of shape(spec)) hang(body).add(new T.Mesh(g, new T.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.08, side: T.DoubleSide })));
+    const { cargo, panel, floor } = rig.tools; for (const [o, t] of [[grip, cargo ?? panel], [plate, panel ?? cargo], [low, floor ?? cargo ?? panel]]) { const a = zero(t.body); hang(t.body).add(o); o.position.set(...t.at.map((v, i) => (v - a[i]) * IN)); o.quaternion.setFromUnitVectors(UP, new T.Vector3(...t.way)); } // the axis of a panel is its y axis
+    group.add(new T.Mesh(ring(spec.size, 0), bumperMat));
   } else {
     add('base', group); add('stage', group); add('carriage', group); const yaw = add('yaw', node.carriage, spec.base[0], spec.base[1]); yaw.rotation.y = (spec.plane ?? 0) * R; add('tool', yaw);
     const [hx, hy] = spec.hinge ?? [0, 0]; add('mouth', group, hx, hy);
@@ -39,19 +63,19 @@ export function makeRobot(spec, mesh64, colors) {
       g.translate(...p.at.map(v => v * IN)); ((lots[p.node] ??= {})[p.color] ??= []).push(g);
     }
     for (const n in lots) for (const color in lots[n]) node[n].add(new T.Mesh(mergeGeometries(lots[n][color]), new T.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.08 })));
-    // bumpers: 3 1/4 in around the frame, open in front if the robot takes cargo inside
-    const { l, w } = spec.size, b = ROBOT.bumper, h = ROBOT.high - ROBOT.low, y = (ROBOT.high + ROBOT.low) / 2, gap = spec.gap ?? 0, list = [], bar = (sx, sz, x, z) => { const g = new T.BoxGeometry(sx * IN, h * IN, sz * IN); g.translate(x * IN, y * IN, z * IN); list.push(g); };
-    bar(l, b, 0, (w + b) / 2); bar(l, b, 0, -(w + b) / 2); bar(b, w, -(l + b) / 2, 0); if (gap) for (const s of [1, -1]) bar(b, (w - gap) / 2, (l + b) / 2, s * (w + gap) / 4); else bar(b, w, (l + b) / 2, 0);
-    for (const s of [1, -1]) for (const k of [1, -1]) { const g = new T.CylinderGeometry(b * IN, b * IN, h * IN, 24); g.translate(s * l / 2 * IN, y * IN, k * w / 2 * IN); list.push(g); }
-    group.add(new T.Mesh(mergeGeometries(list), bumperMat)); node.tool.add(grip); (spec.rear ? group : node.tool).add(plate);
+    group.add(new T.Mesh(ring(spec.size, spec.gap ?? 0), bumperMat)); node.tool.add(grip); (spec.rear ? group : node.tool).add(plate);
   }
   const put = (o, [d, up, more = 0]) => o.position.set((d * Math.cos(more * R) - up * Math.sin(more * R)) * IN, (d * Math.sin(more * R) + up * Math.cos(more * R)) * IN, 0);
-  put(grip, spec.hold); if (spec.rear) { plate.position.set(-spec.rear[0] * IN, spec.rear[1] * IN, 0); plate.rotation.z = Math.PI / 2; } else { put(plate, spec.panel); plate.rotation.z = (spec.panel[2] - 90) * R; } // the axis of a panel is its y axis
+  if (!rig) put(grip, spec.hold); if (rig); else if (spec.rear) { plate.position.set(-spec.rear[0] * IN, spec.rear[1] * IN, 0); plate.rotation.z = Math.PI / 2; } else { put(plate, spec.panel); plate.rotation.z = (spec.panel[2] - 90) * R; } // the axis of a panel is its y axis
   group.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
   const halfL = spec.size.l / 2 + ROBOT.bumper + 0.03, halfW = spec.size.w / 2 + ROBOT.bumper + 0.03;
   for (const [x, z, turn] of [[halfL, 0, 90], [-halfL, 0, -90], [0, halfW, 0], [0, -halfW, 180]]) { if (spec.gap && x > 0) continue; const n = numberPlate(spec.team); n.position.set(x * IN, 4.75 * IN, z * IN); n.rotation.y = turn * R; group.add(n); }
 
-  const set = (turret, lift, arm, wrist, jaw, mouth) => {
+  const names = Object.keys(spec.joints), axis = new T.Vector3();
+  /** The value of every joint, in the order of spec.joints. */
+  const set = (...j) => {
+    if (rig) { const v = values(rig, Object.fromEntries(names.map((k, i) => [k, j[i]]))); for (const name in rig.bodies) { const b = rig.bodies[name], n = node[name], a = v[b.joint] ?? 0; axis.set(...b.axis); if (b.slide) n.position.copy(n.userData.home).addScaledVector(axis, a * IN); else n.quaternion.setFromAxisAngle(axis, a * R); } return; }
+    const [turret, lift, arm, wrist, jaw, mouth] = j;
     if (spec.cad) {
       for (const s of [1, -1]) node['jaw' + s].rotation.y = s * jaw * 30 * R; // closed: both wheels go into the 6 in hole of a panel
       node.turret.rotation.y = turret * R; node.carriage.position.y = node.carriage.userData.y + lift * IN; node.arm.rotation.z = arm * R; node.intake.rotation.z = wrist * R; return;
@@ -70,5 +94,5 @@ export function makeRobot(spec, mesh64, colors) {
     placeWheels(modules);
   };
   const placeWheels = modules => modules.forEach((m, i) => { const w = wheels[i]; w.at.position.set(m.x, m.y + m.up, m.z); w.at.rotation.y = -m.angle; w.spin.rotation.z = -m.roll; });
-  return { spec, group, grip, plate, set, setWheels, placeWheels, bumperMat };
+  return { spec, group, grip, plate, low, set, setWheels, placeWheels, bumperMat };
 }
