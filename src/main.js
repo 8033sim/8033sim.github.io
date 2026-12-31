@@ -10,6 +10,7 @@ import { plan, fits, clash, home, place } from './room.js';
 import { Mirror } from './mirror.js';
 import { Online, canPlay } from './online.js';
 import { KEYS, PADS, sheet } from './keys.js';
+import { menus } from './menu.js';
 
 const $ = id => document.getElementById(id), KEY = 'deep-space-sim-3', FT = 0.3048;
 const VIEW = { camera: 'Follow', team: 'blue', station: 2, turret: true, assist: false, sticks: 'field', ship: 'cargo', hold: 'panel', clock: true, robot: '254', spot: null, name: '' };
@@ -48,23 +49,25 @@ async function await0() {
   const reset = () => { const p = fits(spot(), view.team, spec.size, ground); sim.reset(p.x * IN, p.z * IN, p.heading, p.y * IN + 0.002); last = now = pose(); };
   const field = () => { game.newField(view.clock); slow = false; reset(); };
   const pose = () => { const t = sim.body.translation(), r = sim.body.rotation(), j = game.j; return { p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: [j.turret.at, j.lift.at, j.arm.at, j.wrist.at, j.jaw.at, j.mouth.at], c: game.panels.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), b: game.balls.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), o: [...others.values()].map(o => { const t = o.game.me, r = o.game.sim.body.rotation(), j = o.game.j; return { o, p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: [j.turret.at, j.lift.at, j.arm.at, j.wrist.at, j.jaw.at, j.mouth.at] }; }) }; };
-  let last = pose(), now = last, bank = 0, before = performance.now(), fps = 60, slowed = 0, slow = false, hatch = false, noteUntil = 0, heard = null, jump = true;
+  let last = pose(), now = last, bank = 0, before = performance.now(), fps = 60, slowed = 0, slow = false, hatch = false, feed = false, stats = false, noteUntil = 0, heard = null, jump = true;
   const say = t => { $('toast').textContent = t; $('toast').className = 'on'; noteUntil = performance.now() + 1300; };
 
   // --- pages, the last open one is on top. While one is open, a solo game stands still
   const PAGES = ['title', 'multi', 'room', 'robots', 'pause', 'panel'], page = () => PAGES.findLast(p => !$(p).hidden) ?? null; let started = false;
-  const open = (id, on) => { $(id).hidden = !on; const p = page(), menu = p && p !== 'pause'; $('hud').hidden = !!p; $('top').hidden = !menu; $('view').style.visibility = menu ? 'hidden' : ''; jump = true; };
+  const open = (id, on) => { $(id).hidden = !on; if (on) $(id).scrollTop = 0; const p = page(), menu = p && p !== 'pause'; $('hud').hidden = !!p; $('top').hidden = !menu; $('view').style.visibility = menu ? 'hidden' : ''; jump = true; };
   const only = id => { for (const p of PAGES) $(p).hidden = true; open(id ?? 'title', !!id); };
   whileDriving(() => !page());
   /** A setting with a few choices, all in view. */
   const option = (list, label, values, get, put, small, locked) => { const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<span>${label}${small ? `<small>${small}</small>` : ''}</span><div class="seg" role="group" aria-label="${label}">${values.map(([v, t]) => `<button data-v="${v}" aria-pressed="${`${v}` === `${get()}`}">${t}</button>`).join('')}</div>`; for (const b of r.querySelectorAll('button')) { b.disabled = !!locked; b.onclick = () => { for (const o of b.parentNode.children) o.setAttribute('aria-pressed', o === b); put(b.dataset.v); store(); }; } list.append(r); };
   const ON = [['off', 'Off'], ['on', 'On']], yes = v => v ? 'on' : 'off';
   const colors = () => { const c = ['var(--blue)', 'var(--red)']; if (view.team === 'red') c.reverse(); document.body.style.setProperty('--side', c[0]); document.body.style.setProperty('--other', c[1]); };
-  // pictures of the robot in the color of the alliance
   const posed = b => { const r = b.spec, p = r.poses.r2 ?? r.poses.r1; b.set(0, p.lift, p.arm, p.tilt - p.arm, 0, 0); const old = sim.robot, own = { ...sim.set }; sim.setRobot(r); b.setWheels(sim.modules, sim.radius); sim.setRobot(old, own); };
-  const shoot = (list, look) => { const l = s.portraits(list, posed, look); s.setWheels(sim); return l; }; let shown = '', cardside = '';
-  const pictures = () => { const k = spec.id + view.team; if (started || k === shown) return; shown = k; [$('shot').src] = shoot([spec], { w: 760, h: 655, back: '#0f262c', fov: 26, y: 0.62, type: 'image/png' }); [$('big').src] = shoot([spec], { w: 1100, h: 900, back: '#020e12', fov: 25, y: 0.6, type: 'image/png' }); };
-  const draw = () => {
+  const still = matchMedia('(prefers-reduced-motion: reduce)'), small = $('thumb');
+  /** The robots on the pages turn slowly. */
+  const turning = (p, t) => { const l = p === 'title' ? [{ canvas: $('big'), spec, back: '#020e12' }] : p === 'room' ? [{ canvas: net ? small : $('shot'), spec, back: '#0f262c' }] : p === 'robots' ? cards.map((c, i) => ({ canvas: c.firstChild, spec: ROBOTS[i], back: '#07181d', all: ROBOTS })) : null; if (l) s.turntable(l, still.matches ? 0 : t * 0.0006, posed); };
+  /** Builds lists again. The highlight stays on the same button. */
+  const keep = f => { const e = document.activeElement, g = e.closest?.('[role=group]'), name = g ? `[role=group][aria-label="${g.getAttribute('aria-label')}"] [data-v="${e.dataset.v}"]` : e.getAttribute?.('aria-label') && !e.id ? `${e.tagName}[aria-label="${e.getAttribute('aria-label')}"]` : ''; f(); if (!e.isConnected) (name && $(page())?.querySelector(name) || $(page())?.querySelector('.go'))?.focus({ preventScroll: true }); };
+  const draw = () => keep(() => {
     colors(); const d = $('general'); d.textContent = '';
     option(d, 'Camera', CAMERAS.map(k => [k, k]), () => view.camera, v => { view.camera = v; jump = true; });
     option(d, 'Driving direction', [['field', 'Field'], ['robot', 'Robot']], () => view.sticks, v => { view.sticks = v; }, 'Field: W always drives away from you. Robot: W drives where the robot looks.');
@@ -80,8 +83,11 @@ async function await0() {
       e.value = set[name]; show(); e.oninput = () => { set[name] = +e.value; show(); sim.configure(set); store(); }; list.append(r);
     }
     $('about').textContent = `${spec.team} ${spec.robot}. From the team: ${spec.pub[0].toLowerCase() + spec.pub.slice(1)} The rest is guessed.${spec.real === set.drive ? '' : ` The real robot had ${spec.real} drive.`}`;
-    // the setup of the match
-    $('team').textContent = spec.team; $('by').textContent = spec.by; $('line').textContent = spec.robot; pictures();
+    setup();
+  });
+  /** The setup of the match. */
+  const setup = () => keep(() => {
+    $('team').textContent = spec.team; $('by').textContent = spec.by; $('line').textContent = spec.robot;
     for (const b of $('sides').children) { b.classList.toggle('now', b.dataset.side === view.team); b.setAttribute('aria-pressed', b.dataset.side === view.team); }
     const o = $('options'); o.textContent = '';
     if (!net) option(o, 'Driver station', [[1, 1], [2, 2], [3, 3]], () => view.station, v => { view.station = +v; spotted(); });
@@ -89,25 +95,25 @@ async function await0() {
     option(o, 'Ship side bays start with', [['cargo', 'Cargo'], ['panels', 'Null panels']], () => view.ship, v => { view.ship = game.start.ship = v; if (net) net.say({ k: 'opts', ship: view.ship, clock: view.clock }); }, '', !boss());
     option(o, 'Game clock', ON, () => yes(view.clock), v => { view.clock = v === 'on'; if (net) net.say({ k: 'opts', ship: view.ship, clock: view.clock }); }, view.clock ? '' : 'Off: practice without an end', !boss());
     lobby(); spotted();
-  };
+  });
   const cards = [], map = plan($('plan'), { get: () => ({ spot: spot(), side: view.team, size: spec.size, team: spec.team, station: view.station, others: mates() }), set: v => { view.spot = v; store(); spotted(false); }, check });
   const spotted = (again = true) => { if (again) map.draw(); const ok = fits(spot(), view.team, spec.size, ground)?.legal; $('legal').textContent = ok ? '' : 'Not a legal match start: the robot must be on the HAB platform.'; $('legal').className = ok ? '' : 'off'; };
   const tab = name => { for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === name); for (const e of document.querySelectorAll('.tab')) e.hidden = e.id !== name; $('copy').hidden = $('defaults').hidden = name !== 'robot'; $('panel').scrollTop = 0; };
-  const settings = name => { if (name) tab(name); open('panel', true); $('tabs').querySelector('[aria-selected=true]').focus(); };
+  const settings = name => { if (name) tab(name); open('panel', true); $('tabs').querySelector('[aria-selected=true]').focus({ preventScroll: true }); };
   const pause = () => { // in a game with others it goes on behind the menu
-    $('ptitle').textContent = net ? 'Menu' : 'Paused'; $('who').textContent = `${view.team === 'blue' ? 'Blue' : 'Red'} alliance, ${spec.team} ${spec.by}`; $('again').hidden = !boss(); $('leave').textContent = !net ? 'Back to singleplayer' : boss() ? 'Back to the room' : 'Leave the match'; $('quit').textContent = net ? 'Leave the room' : 'Title screen'; open('pause', true); $('hide').focus();
+    $('ptitle').textContent = net ? 'Menu' : 'Paused'; $('who').textContent = `${view.team === 'blue' ? 'Blue' : 'Red'} alliance, ${spec.team} ${spec.by}`; $('again').hidden = !boss(); $('leave').textContent = !net ? 'Back to singleplayer' : boss() ? 'Back to the room' : 'Leave the match'; $('quit').textContent = net ? 'Leave the room' : 'Title screen'; open('pause', true); $('hide').focus({ preventScroll: true });
   };
   const again = () => { if (net) { if (boss()) net.say({ k: 'start' }); else say('Only the host can restart'); return; } field(); only(); say('New game'); };
   const leave = () => { if (net) net.say({ k: boss() ? 'lobby' : 'out' }); else room(); };
-  const room = () => { started = false; only('room'); draw(); $('room').scrollTop = 0; $('start').focus(); };
-  const title = () => { started = false; only('title'); draw(); $('solo').focus(); }, multi = text => { started = false; only('multi'); draw(); $('trouble').textContent = text ?? ''; $(view.name ? 'create' : 'mback').focus(); };
+  const room = () => { started = false; only('room'); draw(); $('room').scrollTop = 0; $('start').focus({ preventScroll: true }); };
+  const title = () => { started = false; only('title'); draw(); $('solo').focus({ preventScroll: true }); }, multi = text => { started = false; only('multi'); draw(); $('trouble').textContent = text ?? ''; $(canPlay ? 'create' : 'mback').focus({ preventScroll: true }); };
   const start = () => { if (net) { if (!$('start').disabled) net.say({ k: net.room?.playing ? 'drop' : 'start' }); return; } started = true; only(); field(); };
   // --- playing together
   const mine = () => ({ name: view.name, robot: spec.id, set, hold: view.hold, spot: view.spot }); let told = 0; changed = () => { if (net) { clearTimeout(told); told = setTimeout(() => net?.room && net.say({ k: 'me', ...mine() }), 80); } };
   const seat = (side, station) => net.say({ k: 'seat', side, station });
   const lobby = () => {
     const g = net?.room; $('room').classList.toggle('online', !!g); $('invites').hidden = $('seats').hidden = !g; $(g ? 'right' : 'left').prepend($('mine')); if (g) $('right').prepend($('right').querySelector('.field')); $(g ? 'left' : 'right').append($('match'));
-    $('heading').innerHTML = g ? `<small>Room code</small>${g.code}` : 'Single player'; $('rback').textContent = g ? 'Leave' : 'Back'; $('start').disabled = !!g && !g.playing && !boss(); $('start').textContent = !g || boss() && !g.playing ? 'Start match' : g.playing ? 'Join match' : 'Waiting for host';
+    $('heading').innerHTML = g ? `<small>Room code</small>${g.code}` : 'Single player'; $('rback').textContent = g ? 'Leave' : 'Back'; $('rback').dataset.b = g ? '' : 'B'; $('start').disabled = !!g && !g.playing && !boss(); $('start').textContent = !g || boss() && !g.playing ? 'Start match' : g.playing ? 'Join match' : 'Waiting for host';
     if (!g) return; const list = $('seats'); list.textContent = '';
     for (const side of ['red', 'blue']) {
       const name = side === 'red' ? 'Red' : 'Blue', card = document.createElement('div'); card.className = `card ally ${side}`; card.innerHTML = `<header>${name} alliance<span>${g.players.filter(p => p.side === side).length}/3</span></header>`; list.append(card);
@@ -123,7 +129,7 @@ async function await0() {
     room: g => { // who is in, and what they chose
       const me = my(); if (me.side !== view.team || me.station !== view.station) { if (net.seated) view.spot = null; view.team = me.side; view.station = me.station; s.team(me.side); game.side = me.side; } net.seated = true; view.ship = game.start.ship = g.ship; view.clock = g.clock; game.id = g.you; history.replaceState(null, '', '#' + g.code);
       for (const p of g.players) { const o = others.get(p.id); if (o && o.set !== JSON.stringify(p.set)) { o.set = JSON.stringify(p.set); o.game.sim.configure(p.set); o.bot.setWheels(o.game.sim.modules, o.game.sim.radius); } }
-      if (mirror && !me.plays || !mirror && !['room', 'robots', 'panel'].includes(page())) { endMatch(); room(); } else if (!mirror) draw();
+      if (mirror && !me.plays || !mirror && !['room', 'robots', 'panel'].includes(page())) { endMatch(); room(); } else if (!mirror) { colors(); setup(); }
     },
     go: m => { // a match starts, or this player joins one
       if (mirror?.num === m.num && m.plays) return; if (mirror) mirror.end(); others.clear(); mirror = null; if (!m.plays) return; game.newField(m.match); slow = false; started = true; heard = null; count = 0; clearTimeout(told);
@@ -146,8 +152,8 @@ async function await0() {
   const team = v => { if (net) { const n = [view.station, 2, 1, 3].find(n => !net.room?.players.some(p => p.side === v && p.station === n)); if (n && v !== view.team) seat(v, n); return; } view.team = v; s.team(v); game.side = v; store(); draw(); };
   tab('drive'); for (const b of $('tabs').children) b.onclick = () => tab(b.dataset.tab); for (const b of $('sides').children) b.onclick = () => team(b.dataset.side);
   $('open').onclick = () => { $('open').blur(); pause(); }; $('hide').onclick = () => only(); $('again').onclick = again; $('leave').onclick = leave; $('quit').onclick = () => net ? net.leave() : title(); $('start').onclick = start;
-  const back = () => { open('panel', false); ({ title: $('tset'), room: $('start'), pause: $('hide') })[page()]?.focus(); }; $('pback').onclick = back; for (const [id, name] of [['rset', 'drive'], ['rkeys', 'keys'], ['tset', 'drive'], ['tkeys', 'keys'], ['pset', 'drive']]) $(id).onclick = () => settings(name);
-  $('solo').onclick = room; $('multiplayer').onclick = online; $('mback').onclick = title; const exit = () => net ? net.leave() : title(); $('rback').onclick = exit; $('brand').onclick = () => { if (!net && !started) title(); };
+  const back = () => { open('panel', false); ({ title: $('tset'), room: $('start'), pause: $('hide') })[page()]?.focus({ preventScroll: true }); }; $('pback').onclick = back; for (const [id, name] of [['rset', 'drive'], ['rkeys', 'keys'], ['tset', 'drive'], ['tkeys', 'keys'], ['pset', 'drive']]) $(id).onclick = () => settings(name);
+  $('solo').onclick = room; $('multiplayer').onclick = online; $('mback').onclick = () => { title(); $('multiplayer').focus({ preventScroll: true }); }; const exit = () => net ? net.leave() : title(); $('rback').onclick = exit; $('brand').onclick = () => { if (!net && !started) title(); };
   $('keys').innerHTML = sheet(KEYS); $('pads').insertAdjacentHTML('beforeend', sheet(PADS));
   $('respot').onclick = () => { view.spot = null; store(); spotted(); };
   $('defaults').onclick = () => { Object.assign(set, normal(spec)); sim.configure(set); s.setWheels(sim); draw(); store(); say('Normal values'); };
@@ -155,7 +161,7 @@ async function await0() {
   // --- robot selection
   const choose = id => {
     store(); spec = robotById(id); view.robot = id; for (const k in set) delete set[k]; Object.assign(set, normal(spec), sets[id]);
-    sim.setRobot(spec, set); game.use(); helpers(); s.use(spec); s.setWheels(sim); field(); open('robots', false); draw(); store(); $('start').focus();
+    sim.setRobot(spec, set); game.use(); helpers(); s.use(spec); s.setWheels(sim); field(); open('robots', false); draw(); store(); $('start').focus({ preventScroll: true });
   };
   let marked = null; // the robot whose data is on the right; Drive takes it
   const mark = id => {
@@ -163,31 +169,29 @@ async function await0() {
     cards.forEach(c => { c.classList.toggle('now', c.dataset.id === id); c.setAttribute('aria-pressed', c.dataset.id === id); }); $('drivethis').textContent = `Drive ${r.team}`;
     $('spec').innerHTML = `<div class="card id"><p>Robot<span>${view.team === 'blue' ? 'Blue' : 'Red'} alliance</span></p><div><strong>${r.team}</strong><b>${r.by}</b><i>${r.robot}</i></div></div><div class="card bars"><h2>Spec</h2><dl>${bar('Speed', `${v.toFixed(1)} ft/s, ${r.set.drive}`, v / 20)}${bar('Rocket', n === 3 ? 'low, middle, high' : 'low only', n / 3)}${bar('Weight', `${r.set.weight} lb`, r.set.weight / 125)}${bar('Scores to', r.scores)}${bar('From the floor', r.disc ? 'cargo and panels' : 'cargo')}</dl><p>${r.line}</p></div>`;
   };
-  const pick = () => { if (cardside !== view.team) { cardside = view.team; shoot(ROBOTS, { w: 540, h: 390, back: '#07181d', fov: 24.5, y: 0.7 }).forEach((u, i) => { cards[i].querySelector('img').src = u; }); } open('robots', true); mark(spec.id); cards.find(c => c.dataset.id === spec.id).focus(); };
-  $('change').onclick = pick; $('back').onclick = () => { open('robots', false); $('change').focus(); }; $('drivethis').onclick = () => choose(marked.id);
+  const pick = () => { open('robots', true); mark(spec.id); const c = cards.find(c => c.dataset.id === spec.id); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest' }); };
+  $('change').onclick = pick; $('back').onclick = () => { open('robots', false); $('change').focus({ preventScroll: true }); }; $('drivethis').onclick = () => choose(marked.id);
   const speed = r => { const old = sim.robot, own = { ...sim.set }; sim.setRobot(r); const v = sim.motor().free / FT; sim.setRobot(old, own); return v; };
-  const buildCards = () => { ROBOTS.forEach(r => { const b = document.createElement('button'); b.className = 'robot'; b.dataset.id = r.id; b.innerHTML = `<img alt=""><span><strong>${r.team}</strong><b>${r.by}</b>${r.robot}</span>`; b.onclick = () => mark(r.id); b.ondblclick = () => choose(r.id); b.onfocus = () => mark(r.id); cards.push(b); $('cards').append(b); }); $('many').textContent = ROBOTS.length; };
-  const step = n => { const i = cards.indexOf(document.activeElement); c = cards[((i < 0 ? 0 : i + n) + cards.length) % cards.length]; c.focus(); mark(c.dataset.id); };
-  const walk = n => () => { const l = [...$(page()).querySelectorAll('.menu button')].filter(b => !b.hidden), i = l.indexOf(document.activeElement); l[i < 0 ? 0 : (i + n + l.length) % l.length].focus(); }, down = walk(1), up = walk(-1), click = () => document.activeElement.click?.();
-  const wide = () => getComputedStyle($('cards')).gridTemplateColumns.split(' ').length;
-
+  const buildCards = () => { ROBOTS.forEach(r => { const b = document.createElement('button'); b.className = 'robot'; b.dataset.id = r.id; b.innerHTML = `<canvas aria-hidden="true"></canvas><span><strong>${r.team}</strong><b>${r.by}</b>${r.robot}</span>`; b.onclick = () => mark(r.id); b.ondblclick = () => choose(r.id); b.onfocus = () => mark(r.id); cards.push(b); $('cards').append(b); }); $('many').textContent = ROBOTS.length; };
   // --- keys and buttons. The same one does something else on each page
   const tap = (codes, drive, menus = {}) => { for (const c of codes.split(' ')) onTap(c, e => { const p = page(); p ? menus[p]?.(e) : drive?.(e); }); };
-  const mode = (on, quiet) => { if (on === hatch) return; hatch = on; if (!quiet) say(on ? 'Hatch panel mode' : 'Cargo mode'); };
-  const go = name => () => { if (mirror) mirror.press(name); else if (!game.over) game.choose(name); }, press = () => { if (cards.includes(document.activeElement)) choose(document.activeElement.dataset.id); };
-  const nudge = (x, z) => () => { const p = spot(), k = side(); map.move(p.d + k * x, p.z + k * z); }, turnTab = n => () => { const l = [...$('tabs').children], i = l.findIndex(b => b.getAttribute('aria-selected') === 'true'); tab(l[(i + n + l.length) % l.length].dataset.tab); };
-  tap('Digit1 KeyU', go('r1')); tap('Digit2 KeyI', go('r2')); tap('Digit3 KeyO', go('r3')); tap('Digit4 KeyP', go('ship')); tap('KeyT', () => mode(!hatch)); tap('KeyG', () => { mode(false, true); go('load')(); }); tap('KeyX', go('stow'));
-  tap('PadA', go('r1'), { room: start, robots: press, title: click, pause: click, multi: click }); tap('PadB', go('r2'), { robots: () => $('back').click(), panel: back, pause: () => only(), multi: title, room: () => { if (!net) title(); } }); tap('PadY', go('r3'), { room: pick }); tap('PadX', go('ship'), { room: () => team(view.team === 'blue' ? 'red' : 'blue') });
-  tap('PadRight', () => { if (!hatch) return mode(true); mode(false, !!spec.poses.load); if (spec.poses.load) go('load')(); }, { robots: () => step(1), panel: turnTab(1) }); tap('PadLeft', go('stow'), { robots: () => step(-1), panel: turnTab(-1) });
+  const mode = on => { hatch = on; say(on ? 'Hatch panels' : 'Cargo'); }, swap = () => { if (hatch) return say('Only for cargo'); if (!spec.poses.load) return say('This robot takes cargo from the floor'); feed = !feed; say(feed ? 'Intake: station' : 'Intake: floor'); };
+  const go = name => () => { const n = name === 'stow' ? name : game.toggle(name); if (mirror) mirror.press(n); else if (!game.over) game.choose(n); };
+  const turnTab = n => () => { const l = [...$('tabs').children], i = l.findIndex(b => b.getAttribute('aria-selected') === 'true'), b = l[(i + n + l.length) % l.length]; tab(b.dataset.tab); b.focus({ preventScroll: true }); };
+  const menu = menus({ page, plan: $('plan'), turn: a => map.turn(a), move: (x, y) => { const p = spot(), k = side(); map.move(p.d + k * x, p.z + k * y); } }), every = f => Object.fromEntries(PAGES.map(p => [p, f]));
+  const take = e => { if (!cards.includes(document.activeElement)) return false; e?.preventDefault?.(); choose(document.activeElement.dataset.id); return true; };
+  const out = () => { if (!menu.release()) ({ pause: () => only(), panel: back, robots: () => $('back').click(), multi: () => { if (!net) $('mback').click(); }, room: () => { if (!net) title(); } })[page()]?.(); };
+  tap('Digit1 KeyU', go('r1')); tap('Digit2 KeyI', go('r2')); tap('Digit3 KeyO', go('r3')); tap('Digit4 KeyP', go('ship')); tap('KeyZ', () => mode(!hatch)); tap('KeyX', swap);
+  tap('PadA', go('r1'), { ...every(menu.press), robots: () => take() || menu.press() }); tap('PadB', go('r2'), every(out)); tap('PadY', go('r3'), { room: pick }); tap('PadX', go('ship'), { room: () => team(view.team === 'blue' ? 'red' : 'blue') });
+  tap('PadDown', () => mode(!hatch)); tap('PadRight', swap); tap('PadLeft', go('stow')); tap('PadL', null, { panel: turnTab(-1) }); tap('PadR', null, { panel: turnTab(1) });
   tap('Space KeyK PadScore', () => mirror ? mirror.press('!') : game.shoot());
   tap('KeyR PadStart', again, { pause: again, room: e => e.pad && start() });
-  tap('Escape PadBack', pause, { pause: () => only(), panel: back, robots: () => $('back').click(), multi: () => { if (!net) title(); }, room: () => { if (!net) title(); } });
-  tap('Enter', null, { room: () => { if (!/^BUTTON$/.test(document.activeElement.tagName)) start(); }, robots: e => { if (cards.includes(document.activeElement)) { e.preventDefault(); press(); } } });
-  const camera = () => { view.camera = CAMERAS[(CAMERAS.indexOf(view.camera) + 1) % CAMERAS.length]; jump = true; store(); draw(); say(view.camera); }; tap('KeyV', camera); tap('PadUp', camera, { robots: () => step(-wide()), title: up, pause: up });
-  const gear = () => { if (sim.tank && sim.tankDrive.low) { sim.gear = !sim.gear; say(sim.gear ? 'High gear' : 'Low gear'); } }; tap('KeyZ', gear); tap('PadDown', gear, { robots: () => step(wide()), title: down, pause: down });
+  tap('Escape PadBack', pause, every(out));
+  tap('Enter', null, { room: () => { if (!/^BUTTON$/.test(document.activeElement.tagName) && document.activeElement !== $('plan')) start(); }, robots: take });
+  tap('KeyV PadCamera', () => { view.camera = CAMERAS[(CAMERAS.indexOf(view.camera) + 1) % CAMERAS.length]; jump = true; store(); draw(); say(view.camera); });
+  tap('KeyG PadUp', () => { if (sim.tank && sim.tankDrive.low) { sim.gear = !sim.gear; say(sim.gear ? 'High gear' : 'Low gear'); } });
   tap('KeyY', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); });
-  tap('KeyB PadSlow', () => { slow = !slow; });
-  tap('ArrowRight', null, { robots: () => step(1), room: nudge(3, 0) }); tap('ArrowLeft', null, { robots: () => step(-1), room: nudge(-3, 0) }); tap('ArrowDown', null, { robots: () => step(wide()), room: nudge(0, 3), title: down, pause: down }); tap('ArrowUp', null, { robots: () => step(-wide()), room: nudge(0, -3), title: up, pause: up });
+  tap('KeyB PadSlow', () => { slow = !slow; }); tap('Period', () => { stats = !stats; });
 
   // --- cameras
   const eye = new Vector3(), look = new Vector3(), e1 = new Vector3(), l1 = new Vector3();
@@ -225,19 +229,17 @@ async function await0() {
   const frame = t => {
     requestAnimationFrame(frame);
     const dt = Math.min(0.25, Math.max(0, (t - before) / 1000)); before = t; if (dt < 0.2) fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05; if (t > noteUntil) $('toast').className = '';
-    input = read(set.curve); const k = side();
-    if (page() === 'room') { // sticks and J, L place the robot
-      const m = Math.hypot(input.x, input.y) > 0.05 && input.pad, z = spot(); if (m) map.move(z.d + k * input.y * dt * 90, z.z - k * input.x * dt * 90); if (input.spin) map.turn(input.spin * dt * 120);
-    }
+    input = read(set.curve); const k = side(), here = page(); menu.pad(input.nav, dt, t); if (here) turning(here, t);
+    if (here === 'room' && input.spin) map.turn(input.spin * dt * 120); // J and L turn the robot on the small field
     if (mirror) { // the others go on while a page is open
       const open = !!page(), sign = sim.tank || view.sticks === 'robot' ? 1 : k, i = open ? {} : { x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, intake: input.intake, align: input.align, slow, robot: view.sticks === 'robot' };
-      const f = mirror.run(dt, { x: 0, z: 0, turn: 0, ...i, gear: sim.gear, auto: game.autoAim, hatch }, () => { last = pose(); }); now = pose(); bank = f * DT; if (last.o.length !== now.o.length) last = now;
+      const f = mirror.run(dt, { x: 0, z: 0, turn: 0, ...i, gear: sim.gear, auto: game.autoAim, hatch, feed }, () => { last = pose(); }); now = pose(); bank = f * DT; if (last.o.length !== now.o.length) last = now;
       const n = Math.ceil((mirror.start - mirror.tick) / 60); if (mirror.synced && n !== count) { count = n; if (n > 0 && n < 4) say('' + n); else if (n === 0) say('Go'); } if (open && page() !== 'pause') return;
     } else {
       if (page()) { bank = 0; if (page() === 'pause') { s.render(); board(); } return; }
       const own = view.sticks === 'robot', sign = sim.tank || own ? 1 : k;
       if (input.x || input.y || input.turn || input.intake || input.align || game.pose !== 'stow') game.go();
-      game.setMode(hatch); game.intake(input.intake); game.setAlign(input.align); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
+      game.setMode(hatch, feed); game.intake(input.intake); game.setAlign(input.align); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
       bank += dt; if (bank > 0.1) { slowed = t; bank = 0.1; }
       if (bank >= DT) { while (bank >= DT) { if (bank < 2 * DT) last = pose(); game.step(); bank -= DT; } now = pose(); }
     }
@@ -252,14 +254,14 @@ async function await0() {
     const ph = game.phase, left = Math.ceil(ph.left); text('blue', '' + game.score.blue); text('red', '' + game.score.red); text('mph', (sim.speed / FT).toFixed(1));
     text('clock', game.match ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Practice'); text('under', game.over ? 'Match over' : !game.match ? '' : mirror && !mirror.going ? 'Get ready' : !mirror && !game.running ? 'Move to start' : ph.name); board(); $('board').classList.toggle('late', game.match && ph.name === 'End game');
     text('cycle', game.cycle ? `Last cycle ${game.cycle.toFixed(1)} s` : ''); $('cycle').hidden = !game.cycle; s.around.stock(game.match ? mirror ? game.f.stocks : { blue: 11, red: 11, [view.team]: game.stock } : { blue: 12, red: 12 }); const time = $('clock').textContent; s.around.roof.visible = view.camera !== 'Top'; s.around.show({ side: view.team, station: view.station, seats: [{ side: view.team, station: view.station, team: spec.team }, ...(mirror ? mates() : [])], time: game.match ? time : '', on: (mirror ? mirror.going : game.running) && !game.over, inside: view.camera === 'Driver station' });
-    text('what', hatch ? 'Hatch panels' : 'Cargo'); $('mode').className = hatch ? 'on' : '';
+    text('what', hatch ? 'Hatch panels' : 'Cargo'); $('mode').classList.toggle('on', hatch); $('feed').hidden = hatch || !spec.poses.load; text('from', feed ? 'Station' : 'Floor'); $('feed').classList.toggle('on', feed); $('fps').hidden = !stats; if (stats) text('fps', `${fps.toFixed(0)} fps`);
     text('pose', game.poses[game.pose].name + (!game.held ? ', empty' : game.held.kind === 'panel' ? ', panel' : ', cargo')); $('ready').hidden = !ready; text('ready', open ? 'Ready, but no panel' : 'Ready'); $('ready').className = open ? 'warn' : '';
     const n = sim.tank && sim.tankDrive.low ? (sim.gear ? 'High gear' : 'Low gear') : '', mode = game.pilot ? (game.pilot.done ? 'Aligned' : 'Aligning') : slow ? 'Slow' : n; text('note', mode); $('note').hidden = !mode; text('net', net ? net.away ? 'No connection' : `${net.ping.toFixed(0)} ms` : ''); $('net').hidden = !net;
   };
   let low = 0; // a slow computer gets a less sharp picture before it gets a slow sim
   setInterval(() => {
     text('signal', net ? net.away ? 'No connection' : `Ping ${net.ping.toFixed(0)} ms` : ''); $('signal').hidden = !net;
-    low = !document.hidden && fps < 48 ? low + 1 : 0; if (low > 7) { low = 0; s.softer(); }
+    low = !document.hidden && !page() && fps < 48 ? low + 1 : 0; if (low > 7) { low = 0; s.softer(); }
     $('pad').textContent = input.pad ? input.pad.name + (input.pad.standard ? '' : ' (unknown layout, the sticks may be mixed up)') : 'To use a gamepad, plug it in and press any button.';
     $('stats').textContent = `Free speed ${(sim.motor().free / FT).toFixed(1)} ft/s, used ${(sim.top / FT).toFixed(1)}\nTotal ${(sim.mass / 0.4536).toFixed(0)} lb, ${fps.toFixed(0)} frames/s${performance.now() - slowed < 3000 ? '\nComputer too slow: the sim runs slower than real time' : ''}`;
   }, 400);

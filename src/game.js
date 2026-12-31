@@ -159,7 +159,7 @@ export class Game {
   setPose(name) {
     const all = this.poses;
     if (this.held?.kind === 'panel') name = TWIN[name] ?? (name === 'load' || name === 'hload' || name === 'floor' ? 'stow' : name);
-    if (!all[name]) return this.say(name === 'load' ? 'This robot gets cargo from the floor: hold the intake at the station' : 'This robot does not reach that high');
+    if (!all[name]) return this.say(name === 'load' ? 'This robot takes cargo from the floor' : 'This robot does not reach that high');
     if (this.t < this.busy) { this.next = name; return; } // the game piece is still on its way through the robot
     this.pose = name; this.back = null; const p = all[name]; if (!p.aim) this.j.turret.to = 0; this.j.jaw.to = this.held?.kind === 'panel' || name === 'hload' ? 1 : 0; this.j.mouth.to = name === 'floor' ? 1 : name === 'load' && this.spec.chute ? 0.35 : 0; this.goals();
   }
@@ -198,7 +198,7 @@ export class Game {
   setAlign(side) {
     if (side === this.align) return; this.align = side; this.pilot = null; if (!side || this.over) return;
     if (!this.poses[this.pose].aim && !(this.pose === 'floor' && !this.poses.load && !this.held)) { // no height chosen yet: the lowest place of the closest goal
-      const names = !this.held ? ['hload'] : this.held.kind === 'panel' ? ['h1', 'hship'] : ['r1', 'ship'], best = names.filter(n => this.poses[n]).map(n => [n, this.closest(this.open(n), 5)]).filter(v => v[1]).sort((a, b) => a[1].far - b[1].far)[0];
+      const names = !this.held ? [!this.hatch && this.feed && this.poses.load ? 'load' : 'hload'] : this.held.kind === 'panel' ? ['h1', 'hship'] : ['r1', 'ship'], best = names.filter(n => this.poses[n]).map(n => [n, this.closest(this.open(n), 5)]).filter(v => v[1]).sort((a, b) => a[1].far - b[1].far)[0];
       if (best) this.setPose(best[0]);
     }
     this.pilot = { goal: this.lock(), near: false, stop: null, had: this.held }; if (!this.pilot.goal) { this.pilot = null; this.say('Nothing to align to here'); }
@@ -265,10 +265,17 @@ export class Game {
   // --- driver
   intake(on) {
     if (on === this.sucking) return; this.sucking = on; if (on) this.parked = false;
-    if (on && !this.held) this.setPose(this.hatch && (!this.spec.disc || this.station()) ? 'hload' : 'floor'); else if (!on && (this.pose === 'floor' || this.hatch && this.pose === 'hload' && !this.held && !this.station())) this.setPose('stow');
+    if (on && !this.held) this.setPose(this.hatch ? !this.spec.disc || this.station() ? 'hload' : 'floor' : this.feed && this.poses.load ? 'load' : 'floor');
+    else if (!on && !this.held && (this.pose === 'floor' || this.feed && this.pose === 'load' || this.hatch && this.pose === 'hload' && !this.station())) this.setPose('stow'); else if (!on && this.pose === 'floor') this.setPose('stow');
   }
-  /** Hatch panel mode stays on until the driver turns it off, also after scoring and in the next match. The intake then takes panels and no cargo, and the empty robot gets ready by itself at the loading station. */
-  setMode(on) { if (on === !!this.hatch) return; this.hatch = on; this.parked = false; if (this.held) return; if (on) this.setPose('hload'); else if (this.pose === 'hload') this.setPose('stow'); }
+  /** Both choices stay until the driver changes them, also after scoring and in the next match.
+   *  on: hatch panels. The intake then takes panels and no cargo, and the empty robot gets ready by itself at the loading station. feed: the intake takes cargo from the loading station, not from the floor. */
+  setMode(on, feed = false) {
+    if (feed !== !!this.feed) { this.feed = feed; if (this.sucking && !this.held && !this.hatch) this.sucking = false; } // the held button starts again in the new place
+    if (on === !!this.hatch) return; this.hatch = on; this.parked = false; if (this.held) return; if (on) this.setPose('hload'); else if (this.pose === 'hload') this.setPose('stow');
+  }
+  /** What a height button does: the same one again puts the arm down. */
+  toggle(name) { return this.pose === name || this.held?.kind === 'panel' && this.pose === TWIN[name] ? 'stow' : name; }
   /** A button for a height, for the station or to stow. A stowed arm stays down until the robot leaves the station. */
   choose(name) { this.parked = name === 'stow'; this.setPose(name); }
   /** Is the own loading station with its panels close? */

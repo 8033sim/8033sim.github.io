@@ -14,23 +14,24 @@ addEventListener('blur', () => held.clear());
 
 const shape = (v, curve) => { const a = Math.max(0, (Math.abs(v) - 0.08) / 0.92); return Math.sign(v) * a ** curve; };
 const stick = (x, y, curve) => { const r = Math.min(1, Math.hypot(x, y)), s = r > 0.08 ? ((r - 0.08) / 0.92) ** curve / r : 0; return [x * s, y * s]; };
-// A B X Y: where to score. LB RB: auto align (held). Back: settings, Start: reset. D-pad: up camera, right loading station, down tank gear, left stow. Left stick press: slow
-const BUTTONS = { 0: 'PadA', 1: 'PadB', 2: 'PadX', 3: 'PadY', 7: 'PadScore', 8: 'PadBack', 9: 'PadStart', 10: 'PadSlow', 12: 'PadUp', 13: 'PadDown', 14: 'PadLeft', 15: 'PadRight' };
-let before = [];
+// What each one does is in main.js. On the pages the D-pad and the left stick move the highlight, see menu.js
+const BUTTONS = { 0: 'PadA', 1: 'PadB', 2: 'PadX', 3: 'PadY', 4: 'PadL', 5: 'PadR', 7: 'PadScore', 8: 'PadBack', 9: 'PadStart', 10: 'PadSlow', 11: 'PadCamera', 12: 'PadUp', 13: 'PadDown', 14: 'PadLeft', 15: 'PadRight' };
+let before = [], last = null; // the controller that was used last drives, if there are two
 export function read(curve) {
   const k = (...c) => c.some(v => held.has(v)) ? 1 : 0;
   let x = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), y = k('KeyD') - k('KeyA'), turn = k('KeyJ', 'ArrowLeft') - k('KeyL', 'ArrowRight');
   const n = Math.hypot(x, y); if (n > 1) x /= n, y /= n;
-  let intake = !!k('ShiftLeft', 'ShiftRight', 'KeyF'), left = !!k('KeyQ'), right = !!k('KeyE'), spin = k('KeyJ') - k('KeyL'), pad = null;
-  for (const p of navigator.getGamepads?.() ?? []) if (p?.connected) { pad = p; break; }
+  let intake = !!k('ShiftLeft', 'ShiftRight', 'KeyF'), left = !!k('KeyQ'), right = !!k('KeyE'), spin = k('KeyJ') - k('KeyL'), pad = null, nav = null;
+  const pads = [...navigator.getGamepads?.() ?? []].filter(p => p?.connected), busy = p => p.buttons.some(b => b.pressed), mine = p => p.index === last; pad = pads.find(p => mine(p) && busy(p)) ?? pads.find(busy) ?? pads.find(mine) ?? pads[0] ?? null;
+  if (pad && pad.index !== last) { last = pad.index; before = []; }
   if (pad) {
     const [sx, sy] = stick(pad.axes[0] ?? 0, pad.axes[1] ?? 0, curve), r = shape(pad.axes[2] ?? 0, curve);
     if (Math.hypot(sx, sy) > 0) x = -sy, y = sx;
-    if (r) turn = spin = -r;
+    if (r) turn = -r;
     left ||= !!pad.buttons[4]?.pressed; right ||= !!pad.buttons[5]?.pressed; intake ||= pad.buttons[6]?.value > 0.4 || !!pad.buttons[6]?.pressed;
-    const now = pad.buttons.map(b => b.pressed);
-    for (const i in BUTTONS) if (now[i] && !before[i]) taps[BUTTONS[i]]?.({ pad: true });
-    before = now;
+    const now = pad.buttons.map(b => b.pressed), used = now.some((b, i) => b && !before[i]), old = before; before = now;
+    if (!driving()) { const d = i => now[i] ? 1 : 0, [mx, my] = stick(pad.axes[0] ?? 0, pad.axes[1] ?? 0, 1), dx = d(15) - d(14), dy = d(13) - d(12); nav = { x: dx || (dy ? 0 : mx), y: dy || (dx ? 0 : my), rx: r, ry: shape(pad.axes[3] ?? 0, 1), used }; }
+    for (const i in BUTTONS) if (now[i] && !old[i]) taps[BUTTONS[i]]?.({ pad: true });
   }
-  return { x, y, turn, spin, intake, align: left ? 'left' : right ? 'right' : null, pad: pad ? { name: pad.id.replace(/\s*\(.*$/, ''), standard: pad.mapping === 'standard' } : null };
+  return { x, y, turn, spin, nav, intake, align: left ? 'left' : right ? 'right' : null, pad: pad ? { name: pad.id.replace(/\s*\(.*$/, ''), standard: pad.mapping === 'standard' } : null };
 }

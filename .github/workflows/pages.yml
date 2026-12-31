@@ -15,7 +15,7 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run site
-      - run: node --test test/keys.test.js test/online.test.js test/room.test.js test/server.test.js
+      - run: node --test test/keys.test.js test/menu.test.js test/online.test.js test/room.test.js test/server.test.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist/site }

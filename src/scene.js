@@ -102,12 +102,27 @@ export function makeScene(canvas) {
   let sharp = 1.75;
   const size = () => { const w = innerWidth, h = innerHeight; gl.setPixelRatio(Math.min(devicePixelRatio, sharp)); gl.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();
-  /** Small pictures of all robots for the selection screen, all in the same scale. */
-  const portraits = (specs, prepare, { w = 480, h = 400, back = '#0b1d22', fov = 24, y = 0.72, type = 'image/webp' } = {}) => {
-    const room = new T.Scene(), c = new T.PerspectiveCamera(fov, w / h, 0.1, 30); room.environment = scene.environment; room.environmentIntensity = 0.6; room.add(new T.HemisphereLight('#ffffff', '#c3ccd1', 1.3)); const l = new T.DirectionalLight('#fffaf2', 1.6); l.position.set(3, 6, 3); room.add(l);
-    const ball = new T.Mesh(round, orange); room.add(ball); const hoop = new T.Mesh(new T.RingGeometry(0.985, 1, 96), new T.MeshBasicMaterial({ color: '#4d6b70', toneMapped: false, side: T.DoubleSide })); hoop.rotation.x = -Math.PI / 2; room.add(hoop); c.position.set(3.5, 1.9, 3.1); c.lookAt(0.05, y, 0); gl.setPixelRatio(1); gl.setSize(w, h, false); const old = gl.getClearColor(new T.Color()), a = gl.getClearAlpha(); gl.setClearColor(back, 1);
-    const out = specs.map(spec => { const b = get(spec); b.bumperMat.color.set(color); prepare(b); room.add(b.group); b.group.position.set(0, 0, 0); b.group.quaternion.identity(); b.group.updateMatrixWorld(true); b.grip.getWorldPosition(ball.position); gl.render(room, c); const url = canvas.toDataURL(type, 0.9); room.remove(b.group); return url; });
-    gl.setClearColor(old, a); size(); if (bot) scene.add(bot.group); return out;
+  /** The turning robots on the pages. Each one is drawn in a corner of the big canvas, which is hidden there, and copied to the small canvas of the page.
+   *  list: { canvas, spec, back (color), all (robots that share one scale) }, prepare: puts a new model in its pose. */
+  const models = {}, stage = new T.Scene(), lens = new T.PerspectiveCamera(25, 1, 0.1, 40), from = new T.Vector3(3.5, 1.15, 3.1).normalize(), hoop = new T.Mesh(new T.RingGeometry(0.985, 1, 96), new T.MeshBasicMaterial({ color: '#4d6b70', toneMapped: false, side: T.DoubleSide })), fits = {};
+  { stage.environment = scene.environment; stage.environmentIntensity = 0.6; const l = new T.DirectionalLight('#fffaf2', 1.6); l.position.set(3, 6, 3); hoop.rotation.x = -Math.PI / 2; stage.add(new T.HemisphereLight('#ffffff', '#c3ccd1', 1.3), l, hoop); }
+  const model = (spec, prepare) => models[spec.id] ??= (() => {
+    const b = makeRobot(spec, mesh64, PARTS), v = new T.Vector3(); prepare(b); const ball = new T.Mesh(round, orange); b.group.updateMatrixWorld(true); b.grip.getWorldPosition(ball.position); b.group.add(ball); b.group.updateMatrixWorld(true); let r = 0, h = 0;
+    b.group.traverse(m => { const p = m.geometry?.attributes.position; if (p) for (let i = 0; i < p.count; i += 3) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); r = Math.max(r, Math.hypot(v.x, v.z)); h = Math.max(h, v.y); } }); return { b, r, h };
+  })();
+  /** How far away the camera stands so that the robot stays inside the picture all the way around. */
+  const far = (r, h, aspect) => fits[[r, h, aspect.toFixed(2)]] ??= (() => { let a = 1, z = 20; const v = new T.Vector3(); lens.aspect = aspect; lens.updateProjectionMatrix(); for (let n = 0; n < 24; n++) { const d = (a + z) / 2; lens.position.copy(from).multiplyScalar(d).setY(from.y * d + h * 0.46); lens.lookAt(0, h * 0.46, 0); lens.updateMatrixWorld(); let ok = true; for (let i = 0; i < 24; i++) for (const y of [0, h]) { v.set(r * Math.cos(i * Math.PI / 12), y, r * Math.sin(i * Math.PI / 12)).project(lens); if (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95) ok = false; } if (ok) z = d; else a = d; } return z; })();
+  const turntable = (list, angle, prepare) => {
+    const k = gl.getPixelRatio(), W = canvas.width, H = canvas.height, done = []; let x = 0, y = 0, row = 0; gl.setScissorTest(true);
+    const copy = () => { for (const p of done.splice(0)) p.to.drawImage(canvas, p.x, H - p.y - p.h, p.w, p.h, 0, 0, p.w, p.h); x = y = row = 0; };
+    for (const { canvas: c, spec, back, all = [spec] } of list) {
+      const b = c.getBoundingClientRect(); if (!b.width || b.bottom < 0 || b.top > innerHeight) continue; const w = Math.min(W, Math.round(b.width * k)), h = Math.min(H, Math.round(b.height * k)); if (c.width !== w || c.height !== h) c.width = w, c.height = h;
+      if (x + w > W) x = 0, y += row, row = 0; if (y + h > H) copy(); row = Math.max(row, h);
+      const m = model(spec, prepare), group = all.map(s => model(s, prepare)), r = Math.max(...group.map(g => g.r)), high = Math.max(...group.map(g => g.h)), d = far(r, high, w / h); lens.aspect = w / h; lens.updateProjectionMatrix(); lens.position.copy(from).multiplyScalar(d).setY(from.y * d + high * 0.46); lens.lookAt(0, high * 0.46, 0);
+      m.b.bumperMat.color.set(color); m.b.group.rotation.y = angle; hoop.scale.setScalar(m.r); stage.add(m.b.group); gl.setClearColor(back, 1); gl.setViewport(x / k, y / k, w / k, h / k); gl.setScissor(x / k, y / k, w / k, h / k); gl.render(stage, lens); stage.remove(m.b.group);
+      done.push({ to: c.getContext('2d'), x, y, w, h }); x += w;
+    }
+    copy(); gl.setScissorTest(false); gl.setViewport(0, 0, innerWidth, innerHeight);
   };
-  return { gl, scene, camera, around, cargo, panels, discMat, ring, sun, use, extra, drop, portraits, get robot() { return bot.group; }, get grip() { return bot.grip; }, get plate() { return bot.plate; }, setPose: (...j) => bot.set(...j), setWheels: sim => bot.setWheels(sim.modules, sim.radius), placeWheels: sim => bot.placeWheels(sim.modules), team: c => { color = c === 'blue' ? BLUE : RED; bot?.bumperMat.color.set(color); }, softer: () => { if (sharp > 0.75) { sharp -= 0.25; size(); } else sun.castShadow = false; }, render: () => gl.render(scene, camera) };
+  return { gl, scene, camera, around, cargo, panels, discMat, ring, sun, use, extra, drop, turntable, get robot() { return bot.group; }, get grip() { return bot.grip; }, get plate() { return bot.plate; }, setPose: (...j) => bot.set(...j), setWheels: sim => bot.setWheels(sim.modules, sim.radius), placeWheels: sim => bot.placeWheels(sim.modules), team: c => { color = c === 'blue' ? BLUE : RED; bot?.bumperMat.color.set(color); }, softer: () => { if (sharp > 0.75) { sharp -= 0.25; size(); } else sun.castShadow = false; }, render: () => gl.render(scene, camera) };
 }

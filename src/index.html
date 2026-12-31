@@ -4,7 +4,7 @@
 <canvas id="view" tabindex="-1" aria-label="The field"></canvas>
 <div id="hud">
 <div id="board"><span class="red"><i>Red</i><b id="red">0</b></span><span class="clock"><b id="clock">Practice</b><i id="under"></i></span><span class="blue"><b id="blue">0</b><i>Blue</i></span></div>
-<div id="state"><span id="mode"><b id="what"></b><kbd>T</kbd>to switch</span><span id="pose"></span><span id="ready" hidden>Ready</span><span id="note" hidden></span><span id="cycle" hidden></span><span id="net" hidden></span></div>
+<div id="state"><span id="mode" class="swap"><b id="what"></b><kbd class="k">Z</kbd><kbd class="p">D-pad &darr;</kbd>to switch</span><span id="feed" class="swap"><i>Intake</i><b id="from"></b><kbd class="k">X</kbd><kbd class="p">D-pad &rarr;</kbd>to swap</span><span id="pose"></span><span id="ready" hidden>Ready</span><span id="note" hidden></span><span id="cycle" hidden></span><span id="net" hidden></span><span id="fps" hidden></span></div>
 <div id="speed"><b id="mph">0.0</b> ft/s</div>
 <button id="open" tabindex="-1"><kbd>Esc</kbd>Menu</button>
 </div>
@@ -14,28 +14,28 @@
 <p class="over">2019 season</p><h1>Deep Space</h1>
 <nav class="menu" aria-label="Main menu"><button id="solo">Singleplayer</button><button id="multiplayer">Multiplayer</button><button id="tset">Settings</button><button id="tkeys">Controls</button></nav>
 <div class="card driver"><span class="face" aria-hidden="true"></span><label>Driver name<input class="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Driver"></label></div>
-</div><img id="big" alt=""><p class="hints"><kbd>&uarr;&darr;</kbd> Move <kbd>Enter</kbd> Select</p></section>
+</div><canvas id="big" aria-hidden="true"></canvas><p class="hints"><span class="k"><kbd>&uarr;&darr;</kbd> Move <kbd>Enter</kbd> Select</span><span class="p"><kbd>Left stick</kbd> Move <kbd>A</kbd> Select</span></p></section>
 
 <section id="multi" class="page" hidden aria-label="Multiplayer"><h1>Multiplayer</h1><div class="narrow">
 <div class="card driver"><span class="face" aria-hidden="true"></span><label>Driver name<input class="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Driver"></label></div>
 <h2>Play online</h2><button id="create" class="wide">Create room<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
 <form id="enter"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Room code" aria-label="Room code"><button>Join</button></form>
-<p id="trouble" role="status"></p></div><footer><button id="mback">Back</button></footer></section>
+<p id="trouble" role="status"></p></div><footer><button id="mback" data-b="B">Back</button></footer></section>
 
 <section id="room" class="page" hidden aria-label="Match setup"><h1 id="heading">Single player</h1>
 <div id="invites" hidden><button id="copycode">Copy code</button><button id="invite">Copy link</button></div>
 <div class="columns"><div id="left">
-<div id="mine"><h2>Robot</h2><div class="card pick"><div><strong id="team"></strong><b id="by"></b><span id="line"></span></div><button id="change">Change</button></div><img id="shot" alt=""></div>
+<div id="mine"><h2>Robot</h2><div class="card pick"><canvas id="thumb" aria-hidden="true"></canvas><div><strong id="team"></strong><b id="by"></b><span id="line"></span></div><button id="change" data-b="Y">Change</button></div><canvas id="shot" aria-hidden="true"></canvas></div>
 <div id="side"><h2>Alliance</h2><div id="sides" role="group" aria-label="Alliance"><button data-side="blue">Blue</button><button data-side="red">Red</button></div></div>
 <div id="seats" hidden></div></div>
-<div id="right"><div class="field"><div class="above"><h2>Starting spot</h2><button id="respot" class="quiet">Reset spot</button></div><div class="card"><svg id="plan" role="img" aria-label="Field from above. Drag the robot to its starting spot"></svg></div>
-<p class="tip">Drag to place it, hold <kbd>J</kbd> or <kbd>L</kbd> to turn it. <span id="legal"></span></p></div>
+<div id="right"><div class="field"><div class="above"><h2>Starting spot</h2><button id="respot" class="quiet">Reset spot</button></div><div class="card"><svg id="plan" role="application" tabindex="0" aria-label="Field from above. Drag the robot to its starting spot"></svg></div>
+<p class="tip"><span class="k">Drag to place it, hold <kbd>J</kbd> or <kbd>L</kbd> to turn it.</span><span class="p">Press <kbd>A</kbd> on the field to move it with the left stick and turn it with the right stick.</span> <span id="legal"></span></p></div>
 <div id="match"><h2>Match</h2><div id="options" class="card rows"></div></div></div></div>
-<footer><button id="rback">Back</button><i></i><button id="rkeys">Controls</button><button id="rset">Settings</button><button id="start" class="go">Start match</button></footer></section>
+<footer><button id="rback">Back</button><i></i><button id="rkeys">Controls</button><button id="rset">Settings</button><button id="start" class="go" data-b="Start">Start match</button></footer></section>
 
 <section id="robots" class="page" hidden aria-label="Robot selection"><h1>Choose your robot</h1>
 <div class="roster"><div><h2>Roster <em id="many"></em></h2><div id="cards"></div></div><aside id="spec"></aside></div>
-<footer><button id="back">Back</button><i></i><button id="drivethis" class="go"></button></footer></section>
+<footer><button id="back" data-b="B">Back</button><i></i><button id="drivethis" class="go"></button></footer></section>
 
 <section id="pause" class="page" hidden aria-label="Paused"><div>
 <h1 id="ptitle">Paused</h1><p id="who"></p><div id="now"><span><i>You</i><b id="you"></b></span><span><i id="pphase"></i><b id="ptime"></b></span><span><i>Them</i><b id="them"></b></span></div>
@@ -46,7 +46,7 @@
 <div id="drive" class="tab"><h2>Driver</h2><div class="card rows"><div class="row"><label for="pname">Name</label><input id="pname" class="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Driver"></div></div><h2>Driving</h2><div id="general" class="card rows"></div></div>
 <div id="robot" class="tab"><p id="about"></p><div id="rows" class="card rows"></div><p id="stats"></p></div>
 <div id="keys" class="tab"></div><div id="pads" class="tab"><p id="pad"></p></div>
-</div><footer><button id="pback">Back</button><i></i><button id="copy">Copy values</button><button id="defaults">Reset robot</button></footer></section>
+</div><footer><button id="pback" data-b="B">Back</button><i></i><button id="copy">Copy values</button><button id="defaults">Reset robot</button></footer></section>
 <div id="toast" role="status"></div>
 <div id="wait">Loading field</div>
 <script>/*SCRIPT*/</script>

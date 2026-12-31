@@ -78,7 +78,7 @@ class Room {
     const { f } = this, t = ++this.tick, going = t >= this.first; f.clock = Math.max(0, (t - this.first) / RATE);
     for (const p of this.players) {
       if (!p.g) continue; const pressed = []; p.queue.sort((a, b) => a[0] - b[0]); while (p.queue.length && p.queue[0][0] <= t) { p.last = p.queue.shift(); pressed.push(...p.last.slice(5)); p.last = p.last.slice(0, 5); p.late = t; }
-      if (t - p.late > RATE / 2) p.last = [0, 0, 0, 0, p.last[4] & 152]; steer(p.g, going ? [...p.last, ...pressed] : REST);
+      if (t - p.late > RATE / 2) p.last = [0, 0, 0, 0, p.last[4] & 408]; steer(p.g, going ? [...p.last, ...pressed] : REST);
     }
     for (let i = 0; i < SUB; i++) f.step(); if (t % SHARE === 0) this.share();
   }
