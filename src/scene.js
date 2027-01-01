@@ -9,6 +9,8 @@ import { arena } from './arena.js';
 import { BALL, PANEL, CARGO, DISCS } from './game.js';
 
 const mesh64 = s => { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)), v = new Int16Array(b.buffer), p = new Float32Array(v.length); for (let i = 0; i < v.length; i++) p[i] = v[i] / 2000; const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); return toCreasedNormals(g, 0.6); };
+/** Without the faces that lie flat on the carpet: nobody sees them, and they flicker through it. */
+const lifted = g => { const p = g.attributes.position, out = []; for (let i = 0; i < p.count; i += 3) if (Math.max(p.getY(i), p.getY(i + 1), p.getY(i + 2)) > 0.001) for (let n = i; n < i + 3; n++) out.push(p.getX(n), p.getY(n), p.getZ(n)); const q = new T.BufferGeometry(); q.setAttribute('position', new T.Float32BufferAttribute(out, 3)); return toCreasedNormals(q, 0.6); };
 const BLUE = '#1f55d0', RED = '#d42c2c', SKY = '#14161b', BLACK = '#17191b', WHITE = '#f1f3f3';
 const plain = (color, more) => ({ color, ...more });
 const MAT = {
@@ -51,7 +53,7 @@ export function makeScene(canvas) {
 
   const net = paint(x => { x.clearRect(0, 0, 256, 256); x.fillStyle = '#1b1e20'; x.fillRect(0, 0, 256, 30); x.fillRect(0, 0, 30, 256); }); net.wrapS = net.wrapT = T.RepeatWrapping;
   for (const [name, data] of Object.entries(fieldData.groups)) {
-    const g = mesh64(data), clear = name === 'glass' || name === 'frost', team = /^blue/.test(name) ? BLUE : RED, art = PAINT[name.replace(/^(blue|red)/, '')], p = g.attributes.position;
+    const g = lifted(mesh64(data)), clear = name === 'glass' || name === 'frost', team = /^blue/.test(name) ? BLUE : RED, art = PAINT[name.replace(/^(blue|red)/, '')], p = g.attributes.position;
     let mat = MAT[name];
     if (art || name === 'net') {
       const uv = new Float32Array(p.count * 2), at = art?.uv ?? ((x, y, z) => [(Math.abs(Math.abs(x) - 88) < 0.5 ? z : x) / 4.4, y / 4.4]);
@@ -60,6 +62,8 @@ export function makeScene(canvas) {
     }
     const m = new T.Mesh(g, new T.MeshStandardMaterial({ roughness: 0.7, side: T.DoubleSide, ...mat })); m.castShadow = !clear && name !== 'net'; m.receiveShadow = !clear; if (clear) m.renderOrder = 2; else if (name === 'net') m.renderOrder = 1; scene.add(m);
   }
+  // the lowest tube of the guardrails is open in the CAD: a plate closes it and goes through the carpet, so the edge is clean
+  for (const z of [-1, 1]) { const m = new T.Mesh(new T.BoxGeometry(HALF_L * 2 * IN, 4.1 * IN, 0.9 * IN), new T.MeshStandardMaterial(MAT.frame)); m.position.set(0, 1.05 * IN, z * (HALF_W + 0.25) * IN); m.receiveShadow = true; scene.add(m); }
   // white vision targets: two strips of 5 1/2 x 2, 14.5 degrees, 8 apart at the closest points (manual 4.10). And 3 in of black tape beside the windows
   const strip = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, side: T.DoubleSide }), sticker = new T.PlaneGeometry(2 * IN, 5.5 * IN), black = new T.MeshStandardMaterial({ color: '#1b1e20', roughness: 0.9, side: T.DoubleSide }), tapeUp = new T.PlaneGeometry(3 * IN, 40 * IN);
   const mark = (x, top, z, nx, nz) => { for (const k of [1, -1]) { const h = new T.Group(); h.position.set(k * (x + nx * 0.25) * IN, (top - 2.91) * IN, k * (z + nz * 0.25) * IN); h.rotation.y = Math.atan2(k * nx, k * nz); for (const s of [-1, 1]) { const m = new T.Mesh(sticker, strip); m.position.x = s * 5.66 * IN; m.rotation.z = s * 14.5 * Math.PI / 180; h.add(m); } scene.add(h); } };
@@ -98,7 +102,7 @@ export function makeScene(canvas) {
   const discMat = [disc(false), disc(true)], panels = Array.from({ length: DISCS }, () => { const m = new T.Mesh(discGeo, discMat[0]); m.castShadow = m.receiveShadow = true; m.visible = false; scene.add(m); return m; });
   // a soft ring marks the goal that the turret looks at
   const ring = new T.Mesh(new T.RingGeometry(0.235, 0.265, 48), new T.MeshBasicMaterial({ transparent: true, opacity: 0.9, side: T.DoubleSide, depthTest: false, toneMapped: false })); ring.renderOrder = 5; ring.visible = false; scene.add(ring);
-  const camera = new T.PerspectiveCamera(58, 1, 0.05, 320);
+  const camera = new T.PerspectiveCamera(58, 1, 0.12, 320);
   let sharp = 1.75;
   const size = () => { const w = innerWidth, h = innerHeight; gl.setPixelRatio(Math.min(devicePixelRatio, sharp)); gl.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
   addEventListener('resize', size); size();

@@ -116,7 +116,7 @@ export class DriveSim {
     let turn = cmd.turn * s.turn * Math.PI / 180 * scale;
     let [fwd, right] = want;
     if (!cmd.robot && !this.tank) fwd = want[0] * Math.cos(heading) - want[1] * Math.sin(heading), right = want[0] * Math.sin(heading) + want[1] * Math.cos(heading);
-    if (cmd.face !== null && Math.abs(cmd.turn) < 0.01) { this.held = null; turn = clamp(wrap(cmd.face - heading) * 7, -5, 5); } // turns to the goal by itself
+    if (cmd.face !== null && Math.abs(cmd.turn) < 0.01) { this.held = null; turn = clamp(wrap(cmd.face - heading) * 9, -7.5, 7.5); } // turns to the goal by itself
     else if (!this.tank && s.hold) { // keep the heading while the turn stick is in the middle
       if (Math.abs(cmd.turn) > 0.01) this.held = null;
       else if (this.held === null) { if (Math.abs(ang.y) < 0.6) this.held = heading; }

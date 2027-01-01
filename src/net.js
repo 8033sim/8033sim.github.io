@@ -47,6 +47,8 @@ export function packPieces(f, sent, full) {
 }
 
 // --- the waiting room
+/** What the side bays of each cargo ship start with. */
+export const cleanShip = s => { const one = k => (typeof s === 'string' ? s : s?.[k]) === 'panels' ? 'panels' : 'cargo'; return { blue: one('blue'), red: one('red') }; };
 export const cleanName = v => String(v ?? '').replace(/[^\p{L}\p{N} ._'-]/gu, '').trim().slice(0, 14) || 'Driver';
 export function cleanPlayer(d) {
   const spec = ROBOTS.find(r => r.id === d?.robot) ?? ROBOTS[0], set = normal(spec), from = d?.set ?? {}, s = d?.spot;

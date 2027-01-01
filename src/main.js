@@ -9,6 +9,7 @@ import { read, rumble, onTap, whileDriving } from './input.js';
 import { plan, fits, clash, home, place } from './room.js';
 import { Mirror } from './mirror.js';
 import { Online, canPlay } from './online.js';
+import { cleanShip } from './net.js';
 import { KEYS, PADS, sheet } from './keys.js';
 import { menus } from './menu.js';
 
@@ -16,7 +17,7 @@ const $ = id => document.getElementById(id), KEY = 'deep-space-sim-3', FT = 0.30
 const VIEW = { camera: 'Follow', team: 'blue', station: 2, turret: true, assist: false, sticks: 'field', ship: 'cargo', hold: 'panel', clock: true, robot: '254', spot: null, name: '', rumble: true, power: 60 };
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) ?? {}; } catch { return {}; /* no storage: start with the normal values */ } };
 const saved = load(KEY), old = load('deep-space-sim-2'); // the version before kept its values under another name
-const view = { ...VIEW, ...(old.view && { robot: old.view.robot ?? '254', team: old.view.team }), ...saved.view }, sets = saved.sets ?? old.sets ?? {}; // each robot keeps its own values
+const view = { ...VIEW, ...(old.view && { robot: old.view.robot ?? '254', team: old.view.team }), ...saved.view }, sets = saved.sets ?? old.sets ?? {}; view.ship = cleanShip(view.ship); // each robot keeps its own values
 let spec = robotById(view.robot); const set = { ...normal(spec), ...sets[spec.id] };
 const store = () => { sets[spec.id] = { ...set }; try { localStorage.setItem(KEY, JSON.stringify({ view, sets })); } catch { /* the same */ } changed(); };
 let changed = () => {}; // tells the other players
@@ -100,8 +101,8 @@ async function await0() {
     const o = $('options'); o.textContent = '';
     if (!net) option(o, 'Driver station', [[1, 1], [2, 2], [3, 3]], () => view.station, v => { view.station = +v; spotted(); });
     if (!spec.only) option(o, 'Robot starts with', [['panel', 'Hatch panel'], ['cargo', 'Cargo']], () => view.hold, v => { view.hold = game.start.hold = v; });
-    option(o, 'Ship side bays start with', [['cargo', 'Cargo'], ['panels', 'Null panels']], () => view.ship, v => { view.ship = game.start.ship = v; if (net) net.say({ k: 'opts', ship: view.ship, clock: view.clock }); }, '', !boss());
-    option(o, 'Game clock', ON, () => yes(view.clock), v => { view.clock = v === 'on'; if (net) net.say({ k: 'opts', ship: view.ship, clock: view.clock }); }, view.clock ? '' : 'Off: practice without an end', !boss());
+    for (const k of view.team === 'red' ? ['red', 'blue'] : ['blue', 'red']) option(o, `${k === 'red' ? 'Red' : 'Blue'} cargo ship`, [['cargo', 'Cargo'], ['panels', 'Null panels']], () => view.ship[k], v => { view.ship[k] = v; if (net) net.say({ k: 'ship', side: k, ship: v }); }, 'The six bays on its sides start with this.', !boss() && k !== view.team);
+    option(o, 'Game clock', ON, () => yes(view.clock), v => { view.clock = v === 'on'; if (net) net.say({ k: 'clock', on: view.clock }); }, view.clock ? '' : 'Off: practice without an end', !boss());
     lobby(); spotted();
   });
   const cards = [], map = plan($('plan'), { get: () => ({ spot: spot(), side: view.team, size: spec.size, team: spec.team, station: view.station, others: mates() }), set: v => { view.spot = v; store(); spotted(false); }, check });
@@ -119,23 +120,35 @@ async function await0() {
   // --- playing together
   const mine = () => ({ name: view.name, robot: spec.id, set, hold: view.hold, spot: view.spot }); let told = 0; changed = () => { if (net) { clearTimeout(told); told = setTimeout(() => net?.room && net.say({ k: 'me', ...mine() }), 80); } };
   const seat = (side, station) => net.say({ k: 'seat', side, station });
+  // The host drags players to any seat of both alliances, or chooses a player and then a seat. picked: the player who was chosen
+  let picked = null, drag = null; const can = p => net?.room?.host === net?.room?.you && !net.room.playing && !!p, move = (id, side, station) => { picked = null; net.say({ k: 'move', id, side, station }); lobby(); };
+  const over = (x, y) => { const e = document.elementsFromPoint(x, y).find(e => e.closest('#seats')), to = e?.closest('.seat'), ally = e?.closest('.ally'); if (to) return { e: to, side: to.dataset.side, station: +to.dataset.n }; if (!ally) return null; const n = [1, 2, 3].find(n => !net.room.players.some(p => p.side === ally.dataset.side && p.station === n)); return n ? { e: ally.querySelector(`[data-n="${n}"]`), side: ally.dataset.side, station: n } : null; };
+  const grabs = (b, p) => { b.onpointerdown = e => { if (e.button) return; drag = { id: p.id, x: e.clientX, y: e.clientY, b, ghost: null }; }; };
+  const dropped = () => { drag?.ghost?.remove(); drag = null; document.body.classList.remove('dragging'); for (const e of document.querySelectorAll('.seat.to')) e.classList.remove('to'); };
+  addEventListener('pointermove', e => {
+    if (!drag) return; if (!net?.room || net.room.playing) return dropped(); if (!drag.ghost) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return; const r = drag.b.getBoundingClientRect(), g = drag.ghost = drag.b.cloneNode(true); g.classList.add('ghost', drag.b.dataset.side); g.style.width = `${r.width}px`; drag.dx = drag.x - r.left; drag.dy = drag.y - r.top; document.body.append(g); document.body.classList.add('dragging'); picked = null; lobby(); }
+    drag.ghost.style.transform = `translate(${e.clientX - drag.dx}px,${e.clientY - drag.dy}px) rotate(-1.5deg)`; const to = over(e.clientX, e.clientY)?.e; for (const s of document.querySelectorAll('.seat')) s.classList.toggle('to', s === to);
+  });
+  addEventListener('pointerup', e => { if (!drag) return; const { id, ghost } = drag, to = ghost && over(e.clientX, e.clientY); dropped(); if (to) move(id, to.side, to.station); else if (ghost) lobby(); }); addEventListener('pointercancel', dropped);
   const lobby = () => {
-    const g = net?.room; $('room').classList.toggle('online', !!g); $('invites').hidden = $('seats').hidden = !g; $(g ? 'right' : 'left').prepend($('mine')); if (g) $('right').prepend($('right').querySelector('.field')); $(g ? 'left' : 'right').append($('match'));
+    const g = net?.room; $('room').classList.toggle('online', !!g); $('invites').hidden = $('seats').hidden = !g; if (!g) $('moves').hidden = true; $(g ? 'right' : 'left').prepend($('mine')); if (g) $('right').prepend($('right').querySelector('.field')); $(g ? 'left' : 'right').append($('match'));
     $('heading').innerHTML = g ? `<small>Room code</small>${g.code}` : 'Single player'; $('rback').textContent = g ? 'Leave' : 'Back'; $('rback').dataset.b = g ? '' : 'B'; $('start').disabled = !!g && !g.playing && !boss(); $('start').textContent = !g || boss() && !g.playing ? 'Start match' : g.playing ? 'Join match' : 'Waiting for host';
-    if (!g) return; const list = $('seats'); list.textContent = '';
+    if (!g) return; if (!g.players.some(p => p.id === picked)) picked = null; const list = $('seats'); list.textContent = ''; $('moves').hidden = !boss() || g.playing; $('moves').textContent = picked === null ? 'You are the host: drag a player to any seat. Or press a player, then a seat.' : `Press a seat for ${g.players.find(p => p.id === picked).name}.`;
     for (const side of ['red', 'blue']) {
-      const name = side === 'red' ? 'Red' : 'Blue', card = document.createElement('div'); card.className = `card ally ${side}`; card.innerHTML = `<header>${name} alliance<span>${g.players.filter(p => p.side === side).length}/3</span></header>`; list.append(card);
+      const name = side === 'red' ? 'Red' : 'Blue', card = document.createElement('div'); card.className = `card ally ${side}`; card.dataset.side = side; card.innerHTML = `<header>${name} alliance<span>${g.players.filter(p => p.side === side).length}/3</span></header>`; list.append(card);
       for (const n of [1, 2, 3]) {
-        const p = g.players.find(p => p.side === side && p.station === n), b = document.createElement(p ? 'div' : 'button'), add = (tag, text, c = '') => { const e = document.createElement(tag); e.className = c; e.textContent = text; b.append(e); }; b.className = `seat${p ? '' : ' free'}${p?.id === g.you ? ' me' : ''}${p && !p.here ? ' away' : ''}`;
+        const p = g.players.find(p => p.side === side && p.station === n), free = can(p) || !p, b = document.createElement(free ? 'button' : 'div'), add = (tag, text, c = '') => { const e = document.createElement(tag); e.className = c; e.textContent = text; b.append(e); }; b.className = `seat${p ? '' : ' free'}${p?.id === g.you ? ' me' : ''}${p && !p.here ? ' away' : ''}${can(p) ? ' grab' : ''}${p && (picked === p.id || drag?.ghost && drag.id === p.id) ? ' picked' : ''}`; b.dataset.side = side; b.dataset.n = n;
         add('span', p ? p.name.slice(0, 1) : '', 'face'); add('b', p ? p.name : 'Open'); if (p) add('em', robotById(p.robot).team);
-        add('small', [`${name} ${n}`, p?.id === g.host && 'host', p?.id === g.you && 'you', p && !p.here && 'offline', p?.here && p.best !== null && `${p.best} points`].filter(Boolean).join(', ')); if (!p) { b.setAttribute('aria-label', `Move to ${side} ${n}`); b.onclick = () => seat(side, n); } card.append(b);
+        add('small', [`${name} ${n}`, p?.id === g.host && 'host', p?.id === g.you && 'you', p && !p.here && 'offline', p?.here && p.best !== null && `${p.best} points`].filter(Boolean).join(', ')); const who = g.players.find(o => o.id === picked);
+        if (can(p)) { grabs(b, p); b.setAttribute('aria-label', `Seat ${side} ${n}, ${p.name}`); b.setAttribute('aria-pressed', picked === p.id); b.onclick = () => { if (who && who !== p) return move(who.id, side, n); picked = who === p ? null : p.id; keep(lobby); }; }
+        else if (!p) { b.setAttribute('aria-label', who ? `Seat ${side} ${n}, free: put ${who.name} here` : `Seat ${side} ${n}, free`); b.onclick = () => who ? move(who.id, side, n) : seat(side, n); } card.append(b);
       }
     }
   };
   const endMatch = () => { if (!mirror) return; mirror.end(); mirror = null; others.clear(); started = false; field(); };
   const line = {
     room: g => { // who is in, and what they chose
-      const me = my(); if (me.side !== view.team || me.station !== view.station) { if (net.seated) view.spot = null; view.team = me.side; view.station = me.station; s.team(me.side); game.side = me.side; } net.seated = true; view.ship = game.start.ship = g.ship; view.clock = g.clock; game.id = g.you; history.replaceState(null, '', '#' + g.code);
+      const me = my(); if (me.side !== view.team || me.station !== view.station) { if (net.seated) view.spot = null; view.team = me.side; view.station = me.station; s.team(me.side); game.side = me.side; } net.seated = true; view.ship = game.start.ship = { ...g.ship }; view.clock = g.clock; game.id = g.you; history.replaceState(null, '', '#' + g.code);
       for (const p of g.players) { const o = others.get(p.id); if (o && o.set !== JSON.stringify(p.set)) { o.set = JSON.stringify(p.set); o.game.sim.configure(p.set); o.bot.setWheels(o.game.sim.modules, o.game.sim.radius); } }
       if (mirror && !me.plays || !mirror && !['room', 'robots', 'panel'].includes(page())) { endMatch(); room(); } else if (!mirror) { colors(); setup(); }
     },

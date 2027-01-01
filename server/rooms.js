@@ -6,7 +6,7 @@ import { Field, Game } from '../src/game.js';
 import { robotById } from '../src/robots.js';
 import { IN } from '../src/field.js';
 import { fits, clash, home } from '../src/room.js';
-import { SUB, RATE, SHARE, COUNTDOWN, REST, cleanInput, cleanName, cleanPlayer, packPieces, packRobot, steer } from '../src/net.js';
+import { SUB, RATE, SHARE, COUNTDOWN, REST, cleanInput, cleanName, cleanPlayer, cleanShip, packPieces, packRobot, steer } from '../src/net.js';
 
 export const ready = RAPIER.init();
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ', SEATS = [2, 1, 3], WAIT = 30000; // no I, L, O. A lost player keeps the seat for 30 s
@@ -26,7 +26,7 @@ export class Rooms {
 const tell = (ws, m) => { ws?.send(JSON.stringify(m)); return null; };
 
 class Room {
-  constructor(code, d, close) { this.code = code; this.players = []; this.host = null; this.f = null; this.close = close; this.ship = d.ship === 'panels' ? 'panels' : 'cargo'; this.clock = d.clock !== false; }
+  constructor(code, d, close) { this.code = code; this.players = []; this.host = null; this.f = null; this.close = close; this.ship = cleanShip(d.ship); this.clock = d.clock !== false; }
   seat(side, station) { return !this.players.some(p => p.side === side && p.station === station); }
   join(ws, d) {
     const n = s => this.players.filter(p => p.side === s).length, first = n('blue') <= n('red') ? 'blue' : 'red', wish = ['blue', 'red'].includes(d.side) ? d.side : null, sides = this.players.length ? [first, first === 'blue' ? 'red' : 'blue'] : [wish ?? 'blue'], seat = sides.flatMap(side => [...(this.players.length || ![1, 2, 3].includes(d.station) ? [] : [d.station]), ...SEATS].map(station => ({ side, station }))).find(s => this.seat(s.side, s.station));
@@ -42,7 +42,12 @@ class Room {
     if (m.k === 'ping') return tell(p.ws, { k: 'pong', t: m.t });
     if (m.k === 'me') { const old = p.robot, c = cleanPlayer(m); if (p.g && c.robot !== old) return; Object.assign(p, c); if (m.name) p.name = cleanName(m.name); if (p.g) p.g.sim.configure(p.set); return this.news(); }
     if (m.k === 'seat' && ['blue', 'red'].includes(m.side) && [1, 2, 3].includes(m.station) && !p.g && this.seat(m.side, m.station)) { p.side = m.side; p.station = m.station; p.spot = null; return this.news(); }
-    if (m.k === 'opts' && boss && !this.f) { this.ship = m.ship === 'panels' ? 'panels' : 'cargo'; this.clock = m.clock !== false; return this.news(); }
+    if (m.k === 'move' && boss && ['blue', 'red'].includes(m.side) && [1, 2, 3].includes(m.station)) { // the host puts a player on another seat. If somebody sits there, the two trade places
+      const a = this.players.find(o => o.id === m.id), b = this.players.find(o => o.side === m.side && o.station === m.station); if (!a || a === b || a.g || b?.g) return;
+      if (b) Object.assign(b, { side: a.side, station: a.station, spot: null }); Object.assign(a, { side: m.side, station: m.station, spot: null }); return this.news();
+    }
+    if (m.k === 'ship' && ['blue', 'red'].includes(m.side) && (boss || p.side === m.side) && !this.f) { this.ship[m.side] = m.ship === 'panels' ? 'panels' : 'cargo'; return this.news(); } // every alliance fills its own ship
+    if (m.k === 'clock' && boss && !this.f) { this.clock = m.on !== false; return this.news(); }
     if (m.k === 'start' && boss) return this.start(); if (m.k === 'lobby' && boss) { this.stop(); return this.news(); }
     if (m.k === 'drop' && this.f && !p.g) { if (!this.add(p)) return tell(p.ws, { k: 'err', text: 'No free starting spot right now. Try again in a moment' }); p.full = true; tell(p.ws, this.go(p)); return this.news(); }
     if (m.k === 'out') { this.out(p); return this.news(); } if (m.k === 'leave') return this.leave(p);
@@ -55,7 +60,7 @@ class Room {
 
   // --- the match
   start() {
-    this.stop(); this.num = (this.num ?? 0) + 1; this.world = makeWorld(RAPIER); this.f = new Field(RAPIER, this.world); this.f.ship = this.ship; this.sent = []; this.tick = 0; this.first = COUNTDOWN; this.began = this.time ?? performance.now(); this.world.step(); // one step, so that the rays find the field
+    this.stop(); this.num = (this.num ?? 0) + 1; this.world = makeWorld(RAPIER); this.f = new Field(RAPIER, this.world); this.f.ship = { ...this.ship }; this.sent = []; this.tick = 0; this.first = COUNTDOWN; this.began = this.time ?? performance.now(); this.world.step(); // one step, so that the rays find the field
     for (const p of this.players) { p.best = null; if (p.ws) this.add(p, false); } this.f.newField(this.clock); this.f.running = false; this.hello(); this.news();
   }
   stop() { for (const p of this.players) if (p.g) { p.best = p.g.points; p.g = null; } if (this.f) { this.f = null; this.world.free(); this.world = null; } }
