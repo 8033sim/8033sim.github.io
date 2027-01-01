@@ -66,7 +66,7 @@ export function lands(node, piece, n = 0) {
   }
   // slow, and it touches what is below it (not the top of a bounce). On or between other pieces it can lie anyhow, then it has to be still for 0.1 s (air() counts the steps)
   const fast = Math.hypot(...v), swing = Math.hypot(...arr(piece.body.angvel())), still = piece.calm > 24; if (!still && (fast > 0.4 || swing > 3)) return false;
-  if (Math.abs(dx) > node.half[0] || Math.abs(dz) > node.half[1] || (node.kind === 'cube' && cone)) return false; // the middle of the piece counts: a guess for "supported" and "fully inside"
+  if (Math.abs(dx) > node.half[0] + (node.kind === 'cube' && dx * node.n[0] < 0 ? 3.5 : 0) || Math.abs(dz) > node.half[1] || (node.kind === 'cube' && cone)) return false; // the middle of the piece counts: a guess for "fully inside". On a shelf a cube may hang over the back edge: table 6-1 says partially supported is enough
   if (still) return y > 1 && y < (n + 1) * CONE.tall; const q = piece.body.rotation(), high = reach(piece.kind, q), up = rot(q, [0, 1, 0])[1];
   return y > 1 && y < high + 0.4 && (cone ? up > 0.97 || Math.abs(up + 0.25) < 0.1 : high < CUBE.size / 2 + 0.35); // it stands or lies (then the tip is 14 degrees down), not on an edge
 }

@@ -63,6 +63,7 @@ export class Mirror {
       this.poseMiss = s.pose !== w.pose && g.pose === w.pose ? this.poseMiss + 1 : 0; if (this.poseMiss > 3 && g.poses[s.pose]) { this.poseMiss = 0; g.pose = s.pose; g.next = g.back = null; joints(g, s, (j, to) => { j.to = to; }); }
       this.flipMiss = s.flip !== w.flip && g.flip === w.flip ? this.flipMiss + 1 : 0; if (this.flipMiss > 3) { this.flipMiss = 0; g.flip = s.flip; }
     }
+    if (ok) this.settle(robots, h);
     if (ok) f.all.forEach((b, i) => this.piece(b, i, h, T, ahead)); f.score = f.sum();
   }
   /** The place on the path of the climb. Small differences are added, a robot that starts or ends its climb gets a moment: the answer may be on its way. */
@@ -87,6 +88,12 @@ export class Mirror {
     const p = a3(b.translation()), q = a4(b.rotation()), to = unit(mul(dq, q)); b.setTranslation(o3(plus(p, dp)), true); b.setRotation(o4(to), true); if (hit) b.setLinvel(o3(plus(a3(b.linvel()), dv, hit * fade(this.tick))), true); if (spin) b.setAngvel(o3(plus(a3(b.angvel()), dw, spin * fade(this.tick))), true);
     g.off ??= { p: [0, 0, 0], q: [0, 0, 0, 1] }; g.off.p = minus(g.off.p, dp); g.off.q = unit(mul(mul(g.off.q, q), inv(to))); if (g.off.q[3] < 0) g.off.q = g.off.q.map(v => -v);
     for (let k = T; k <= this.tick; k++) { const r = this.hist[k % KEEP]; if (r?.tick !== k || !r.r[g.id]) continue; const o = r.r[g.id]; o.p = plus(o.p, dp); if (hit) o.v = plus(o.v, dv, fade(k)); if (spin) o.w = plus(o.w, dw, fade(k)); o.q = unit(mul(dq, o.q)); }
+  }
+  /** Robots that lean on each other can come to rest in two ways, and then the small steps of fix() never win. If one that stands still on the server stays wrong for 20 messages, all that stand still take its places exactly. off hides the step. */
+  settle(robots, h) {
+    const calm = robots.filter(s => Math.hypot(...s.v) < 0.1), list = calm.map(s => ({ s, g: this.f.robots.find(g => g.id === s.id), w: h.r[s.id] })).filter(o => o.g && o.w && Math.hypot(...a3(o.g.sim.body.linvel())) < 0.3); let go = false;
+    for (const g of this.f.robots) { const o = list.find(o => o.g === g); g.wrong = o && Math.hypot(...minus(o.s.p, o.w.p)) > 0.02 ? (g.wrong ?? 0) + 1 : 0; if (g.wrong > 20) go = true; } if (!go) return;
+    for (const { s, g } of list) { const b = g.sim.body, p = a3(b.translation()), q = a4(b.rotation()), off = g.off ?? { p: [0, 0, 0], q: [0, 0, 0, 1] }; b.setTranslation(o3(s.p), true); b.setRotation(o4(unit(s.q)), true); b.setLinvel(o3(s.v), true); b.setAngvel(o3(s.w), true); g.off = { p: plus(off.p, minus(p, s.p)), q: unit(mul(mul(off.q, q), inv(unit(s.q)))) }; if (g.off.q[3] < 0) g.off.q = g.off.q.map(v => -v); g.wrong = 0; for (const o of this.hist) if (o) delete o.r[g.id]; }
   }
   lay(b, s, ahead) { const p = plus(s.p, s.v, ahead); if (s.v[1] < -0.3 || s.p[1] > 0.5) p[1] -= 4.9 * ahead * ahead; p[1] = Math.max(b.low, p[1]); b.body.setTranslation(o3(p), true); b.body.setLinvel(o3(s.v), true); if (s.q) b.body.setRotation(o4(unit(s.q)), true); }
   piece(b, i, h, T, ahead) {

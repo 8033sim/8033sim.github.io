@@ -155,7 +155,7 @@ export class Field {
     for (const b of this.all) {
       if (b.where !== 'field') continue; air(b, DT); if (b.loose && this.t >= b.loose) this.loose(b, 0); const p = b.body.translation(), x = p.x / IN, z = p.z / IN;
       if (Math.abs(x) > HALF_L - 66 && !b.body.isSleeping()) { const n = this.nodes.find(n => n.pieces.length < MOST && Math.abs(x - n.at[0]) < 20 && Math.abs(z - n.at[2]) < 18 && lands(n, b, n.pieces.length)); if (n) { this.land(b, n); continue; } }
-      if (b.by && b.shot !== undefined && this.t - b.shot > 2.5) { b.by.say('Missed'); b.by = null; b.shot = undefined; }
+      if (b.by && b.shot !== undefined && this.t - b.shot > (Math.abs(x) > GRID ? 4.5 : 2)) { b.by.say('Missed'); b.by = null; b.shot = undefined; }
       if (!this.remote && (p.y < -1 || Math.abs(x) > HALF_L + 6 || Math.abs(z) > HALF_W + 6)) { this.gone(b); this.stocks[x > 0 ? 'blue' : 'red'][b.kind]++; } // the human player at that end takes it. A guess
     }
   }
@@ -317,7 +317,7 @@ export class Game {
   /** side: 'left' or 'right' as the driver sees it. null: off. */
   setAlign(side) {
     if (this.climbs) side = null; if (side === this.align) return; this.align = side; this.pilot = null; this.late = false; if (!side || this.over) return;
-    if (!this.aim) { // no height chosen yet: the highest place that is open. An empty robot goes for a new piece
+    if (!this.aim && !HEIGHT.includes(this.next)) { // no height chosen yet: the highest place that is open. An empty robot goes for a new piece
       const k = cap(this.kind), to = this.held ? ['high', 'mid', 'low'].filter(h => this.poses[h + k] && this.open(h + k).length) : (this.feeds === 2 ? ['chute', 'shelf'] : ['shelf', 'chute']).map(w => w + k).filter(w => this.poses[w]); if (to.length) this.setPose(to[0]);
     }
     if (!this.aim && HEIGHT.includes(this.next)) { this.late = true; return; } // first the piece has to get into the right tool
@@ -338,7 +338,7 @@ export class Game {
     const out = -(d[0] * n[0] + d[1] * n[1]), lat = d[0] * right[0] + d[1] * right[1]; // inches that are left: towards the goal (+: still too far away), and to the right
     // too close to move the arm (way.clear: so many inches before the spot it touches nothing): first back with the arm down. Not if the arm is there already
     a.up = a.up || out > clear - 1.5 || a.up === undefined && !this.arriving; a.down = !a.up; const calm = a.up && !this.arriving && this.t >= this.busy;
-    const fine = Math.abs(out) < 0.6 && Math.abs(lat) < 0.6 && Math.abs(e) < 0.04; a.done = !!this.held && calm && a.near && sim.speed < 0.4 && Math.abs(out) < 2.5 && this.ready; a.wait = a.near && calm && !a.done && !!this.held && (fine || sim.speed < 0.04) ? (a.wait ?? 0) + DT : 0;
+    const fine = Math.abs(out) < 0.6 && Math.abs(lat) < 0.6 && Math.abs(e) < 0.04; a.done = !!this.held && calm && a.near && sim.speed < (way.shot ? 0.12 : 0.4) && Math.abs(out) < 2.5 && this.ready; a.wait = a.near && calm && !a.done && !!this.held && (fine || sim.speed < 0.04) ? (a.wait ?? 0) + DT : 0;
     if (a.wait > 0.5) { a.wait = 0; if (Math.abs(lat) > 1 || Math.abs(e) > 0.08 || Math.abs(out) > 3) { a.near = false; a.tries++; } else a.more = [-1.5, 1.5, -3, 3, 0][a.i = ((a.i ?? -1) + 1) % 5]; } // not right there: try a little closer, a little further, or start again
     if (a.done && fine) return; if (sim.tank) return this.tank(at, d, h, calm ? 0 : clear, top, size, n);
     if (!a.near) { // first to a point in front of the goal, around what is in the way
