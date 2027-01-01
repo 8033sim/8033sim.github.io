@@ -4,7 +4,7 @@ export const NAMES = {
   floorCone: 'Cone from the floor', tipCone: 'Lying cone from the floor', floorCube: 'Cube from the floor',
   shelfCone: 'Cone from the shelf', shelfCube: 'Cube from the shelf', chuteCone: 'Cone from the chute', chuteCube: 'Cube from the chute',
   lowCone: 'Cone low', midCone: 'Cone middle', highCone: 'Cone high', lowCube: 'Cube low', midCube: 'Cube middle', highCube: 'Cube high',
-  feedCone: 'Handing over a cone', feedCube: 'Handing over a cube',
+  feedCone: 'Handing over a cone', feedCube: 'Handing over a cube', forks: 'Forks down',
 };
 /** Scoring poses: the row of the grid (0 low, 1 middle, 2 high) and the piece. The others: where the piece comes from. */
 export const AIMS = {

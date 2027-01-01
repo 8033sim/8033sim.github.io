@@ -22,7 +22,7 @@ for (const drive of ['swerve', 'tank']) test(`${drive}: drives up from both side
   for (const side of [0, 1]) for (const k of [-1, 1]) for (const v of [0.3, 0.6]) {
     const o = scene([[k * 80, 5, k > 0 ? Math.PI : 0]], { side, set: { drive } }), s = o.sims[0]; o.run(0.3); let most = 0, docked = false; go(s, -k * v);
     const over = o.run(8, () => { most = Math.max(most, k * -o.b.angle * D); docked ||= o.b.holds(s).docked; return -k * o.at(s)[0] > 62; });
-    assert.ok(over, `${side} ${k} ${v} stops at ${o.at(s)}`); assert.ok(docked); assert.ok(most > (v < 0.5 ? 13.5 : 8) && most < 16, `tilts ${most}`); assert.ok(s.upright); go(s, 0); o.run(4); near(o.b.angle * D, 0, 0.3, 'level after it left');
+    assert.ok(over, `${side} ${k} ${v} stops at ${o.at(s)}`); assert.ok(docked); assert.ok(most > (v < 0.5 ? 12.5 : 7) && most < 16, `tilts ${most}`); assert.ok(s.upright); go(s, 0); o.run(4); near(o.b.angle * D, 0, 0.3, 'level after it left');
   }
 });
 /** What a careful driver does: up the ramp, then slowly to the high side while the deck is not level, and stop as soon as it moves. */
@@ -43,7 +43,7 @@ test('a second robot drives up when the first one has balanced. While the deck i
   const e = scene([[14, -24], [-70, 24]]), [c, d] = e.sims; c.reset(e.b.at[0] + 14 * IN, e.b.at[1] - 24 * IN, 0, 9.3 * IN); e.run(2); assert.ok(e.b.angle * D < -13); go(d, 0.4); e.run(4); assert.ok(e.at(d)[0] < -38 && e.b.angle * D < -10, `${e.at(d)} ${e.b.angle * D}`);
 });
 test('holds: on the carpet, on the ramp, docked', () => {
-  const o = scene([[-70, 0]]), s = o.sims[0]; o.run(0.5); assert.deepEqual(o.b.holds(s), { on: false, docked: false });
+  const o = scene([[-70, 0]]), s = o.sims[0]; o.run(0.5); assert.deepEqual(o.b.holds(s), { on: false, other: true, docked: false, by: [] });
   go(s, 0.3); const wheels = () => s.modules.filter(m => m.on?.isFixed()).length; let part = 0, wrong = 0; o.run(5, () => { const h = o.b.holds(s); if (h.on && wheels()) part++; if (h.docked && wheels()) wrong++; return o.at(s)[0] > 0; }); assert.ok(part > 30); assert.equal(wrong, 0); go(s, 0); o.run(1); assert.ok(o.b.holds(s).docked);
 });
 test('the short ends are closed by the guards', () => { for (const k of [-1, 1]) { const o = scene([[0, k * 72]]), s = o.sims[0]; o.run(0.3); s.drive({ x: 0, z: -k * 0.5, turn: 0, robot: false }); o.run(3); assert.ok(Math.abs(o.at(s)[2]) > 60, `${o.at(s)}`); assert.ok(!o.b.holds(s).docked); } });

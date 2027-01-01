@@ -13,6 +13,7 @@ export const chassis = (l, w, color, battery = [-l / 2 + 4.5, 6.2, 0]) => [
 
 /** The 8 corners or the ring of points of a block, at zero, and its triangles. */
 export function solid(b) {
+  if (b.p) return { p: b.p, t: [] }; // a converted part: its picture comes from the real solid
   const c = Math.cos(b.turn * Math.PI / 180), s = Math.sin(b.turn * Math.PI / 180), put = ([x, y, z]) => [b.at[0] + x * c - y * s, b.at[1] + x * s + y * c, b.at[2] + z]; let p, t;
   if (b.size) {
     const [x, y, z] = b.size.map(v => v / 2); p = [[-x, -y, -z], [x, -y, -z], [x, y, -z], [-x, y, -z], [-x, -y, z], [x, -y, z], [x, y, z], [-x, y, z]];

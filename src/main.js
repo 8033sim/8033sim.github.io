@@ -216,7 +216,7 @@ async function await0() {
   tap('Escape PadBack', pause, every(out));
   tap('Enter', null, { room: () => { if (!/^BUTTON$/.test(document.activeElement.tagName) && document.activeElement !== $('plan')) start(); }, robots: take });
   tap('KeyV PadCamera', () => { view.camera = CAMERAS[(CAMERAS.indexOf(view.camera) + 1) % CAMERAS.length]; jump = true; store(); draw(); say(view.camera); });
-  tap('KeyG PadUp', () => { if (sim.tank && sim.tankDrive.low) { sim.gear = !sim.gear; say(sim.gear ? 'High gear' : 'Low gear'); } });
+  tap('KeyG PadUp', () => { if (game.poses.forks) return go('forks')(); if (sim.tank && sim.tankDrive.low) { sim.gear = !sim.gear; say(sim.gear ? 'High gear' : 'Low gear'); } });
   tap('KeyY', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); });
   tap('KeyB PadSlow', () => { slow = !slow; }); tap('Period', () => { stats = !stats; });
 

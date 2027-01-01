@@ -1,6 +1,8 @@
-# 2019 Deep Space sim
+# 2019 Deep Space sim, and what both games share
 
-Open `dist/DeepSpaceSim.html` with a double-click. No server, no internet, one player. Singleplayer on the title screen opens the setup: robot, alliance, starting spot, driver station. Then Start match.
+2023 Charged Up has its own notes: [games/2023/NOTE.md](games/2023/NOTE.md).
+
+Open `dist/2019.html` with a double-click. No server, no internet, one player. Singleplayer on the title screen opens the setup: robot, alliance, starting spot, driver station. Then Start match.
 
 The look is in the style of FRS Simulator. All code, pictures and texts are our own. The letters come from fonts on the computer, so they look a little different on Windows.
 
@@ -79,13 +81,13 @@ Rumble: the controller shakes once when the robot takes a game piece, from the f
 - 13 lifts a partner too. 13 climbs first and stops with its forks on level 1. The partner drives over the forks, up to the platform. Then the driver of 13 holds C again.
 - Points: 3, 6 or 12 for HAB level 1, 2 or 3, for each robot (manual 5.3). In a match they count in the last 30 s and only if the robot left its HAB once. In practice always. A robot without a climber can park on level 1.
 - There is room for one robot on level 3. If another robot is in the way, the climb waits.
-- The robot follows a fixed path (`src/climb.js`), it is not free physics: it cannot fall, slip or be pushed while it climbs. So the climbs are safer here than on a real robot.
-- Paths of the archetypes: from the climber in the block CAD, feet stay on level 1, arms stay on the platform (`tools/climbs.py`). The times, 4 to 9 s without the way to the HAB, are estimates.
+- The robot follows a fixed path (`games/2019/climb.js`), it is not free physics: it cannot fall, slip or be pushed while it climbs. So the climbs are safer here than on a real robot.
+- Paths of the archetypes: from the climber in the block CAD, feet stay on level 1, arms stay on the platform (`games/2019/tools/climbs.py`). The times, 4 to 9 s without the way to the HAB, are estimates.
 - Climbers of the team robots: guesses, drawn as simple blocks. Known are only the kinds: 254 suction, 971 stilts, 3647 pogo stick, 2910 pushes down in front and lifts the rear, 1323 legs, 2767 its suction tool. That 1323 and 2767 reached level 3 is a guess too.
 - Tests: `test/climb.test.js`, and `ONLY=climb` in `test/net.test.js`.
 
 ## Robots
-One table, `src/robots.js`, has everything that differs between robots. Settings, Robot shows what is known about the robot in use.
+One table, `games/2019/robots.js`, has everything that differs between robots. Settings, Robot shows what is known about the robot in use.
 
 | Robot | Type | From the team itself |
 |---|---|---|

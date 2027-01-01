@@ -2,7 +2,7 @@
 // Simplified: the driver also drives in the first 15 s, as in the sandstorm of our 2019 sim. A real robot is alone in auto. There is no pause between auto and teleop.
 import { IN, HALF_L, HALF_W, NODES, SHELVES, CHUTES, MARKS, STATIONS, inside, fieldPieces } from './field.js';
 import { DT, ROBOT } from '../../src/drive.js';
-import { tool, allowed } from '../../src/rig.js';
+import { tool, allowed, carry, values } from '../../src/rig.js';
 import { under } from '../../src/room.js';
 import { CONE, CUBE, makePiece, air, fly, lands, rest, lying } from './pieces.js';
 import { Balance } from './balance.js';
@@ -26,24 +26,30 @@ export function grip(up, way) {
 
 export const KINDS = ['cone', 'cube'], HOLDS = KINDS; // what a robot can start with, the normal one first
 export const CONES = 54, CUBES = 44; // in a match, both sides together (manual 6.1.1)
-export const NET_POSES = ['low', 'mid', 'high', 'stow']; // what a driver can ask for. The game adds the piece
+export const NET_POSES = ['low', 'mid', 'high', 'stow', 'forks']; // what a driver can ask for. The game adds the piece. forks: only robots that have them
 const MOST = 4; // pieces that the sim keeps in one node: a guess
 const HAND = 0.7, AGAIN = 1.2, SLIDE = 0.35; // seconds of the human player: until the piece is on the shelf or at the chute, until the next one, and for the way of the shelf or through the chute. Guesses
 const OUT = 0.7; // how far the human player pulls a shelf out. All the way, it is so close to the guardrail or the barrier that no robot gets in front of it. A guess
 const NEAR = 3.4; // m: so close to the shelves the human player gets ready. A guess
 export const REACH = 48; // inches over the frame: manual G107
+const LOOSE = 0.25; // seconds that a piece goes through robots after it left one: a guess
 const AFTER = 3; // seconds that a piece may still fly after auto, and until the charge station is counted at the end: manual 6.4
 const cap = kind => kind === 'cone' ? 'Cone' : 'Cube', HEIGHT = ['low', 'mid', 'high'];
 /** What each alliance puts on its four marks. Without a choice: cubes outside, cones inside (manual 6.1.1). */
 export const cleanSetup = s => { const one = k => { const l = Array.isArray(s?.[k]) ? s[k] : []; return ['cube', 'cone', 'cone', 'cube'].map((v, i) => KINDS.includes(l[i]) ? l[i] : v); }; return { blue: one('blue'), red: one('red') }; };
-/** Does this robot have its piece still in the floor intake? */
-export const lowered = g => !!g.held && g.below && g.t < g.busy;
+/** Does this robot have its piece in the floor intake? */
+export const lowered = g => !!g.held && g.below;
 /** Speed of auto align, m/s, when there are so many inches to go: as fast as the robot can still brake, and soft at the end. */
 const pace = (left, brake = 4, soft = 0.2) => Math.sign(left) * Math.min(Math.abs(left) * soft, Math.sqrt(2 * brake * Math.abs(left) * IN));
 
+const CORNER = 1.5; // m/s: a swerve is not faster than that around a corner, or it slides into the wall. Tuned
+/** Speed of a tank on its way: it has to slow down for the next corner too. */
+const cruise = (corner, all) => clamp(Math.min(pace(all, 2, 0.12), corner < all - 0.1 ? pace(corner, 1.8, 0.12) + 0.5 : 9), 0.4, 3.4);
+
 // --- ways around the charge stations and the barriers
 const BLOCKS = [...STATIONS.map(s => ({ station: s, x0: s.at[0] - s.toe, x1: s.at[0] + s.toe, z0: s.at[2] - s.half[1] - 1, z1: s.at[2] + s.half[1] + 1 })), ...fieldPieces().filter(p => p.kind === 'box' && p.solid && p.name === 'barrier').map(p => ({ x0: p.x0, x1: p.x1, z0: p.z0, z1: p.z1 }))];
-const gap = (b, [x, z]) => Math.max(b.x0 - x, x - b.x1, b.z0 - z, z - b.z1); // how far a point is outside of a block
+const GRID = 271.36; // x of the front of the grids
+const BARRIER = BLOCKS.at(-1).z1, gap = (b, [x, z]) => Math.max(b.x0 - x, x - b.x1, b.z0 - z, z - b.z1); // how far a point is outside of a block
 /** Does the line from a to b go through this block, if it is so much bigger? */
 function cuts(b, more, [ax, az], [bx, bz]) {
   let t0 = 0, t1 = 1; for (const [p, d, lo, hi] of [[ax, bx - ax, b.x0 - more, b.x1 + more], [az, bz - az, b.z0 - more, b.z1 + more]]) { if (Math.abs(d) < 1e-9) { if (p <= lo || p >= hi) return false; continue; } const u = (lo - p) / d, v = (hi - p) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); } return t1 - t0 > 1e-6;
@@ -69,9 +75,11 @@ export class Field {
   }
   // --- field setup
   put(b, where, p, v = ZERO, q = null, w = ZERO) {
-    b.where = where; b.since = this.t; const on = where === 'field', o = b.body; o.setEnabled(on); if (p) o.setTranslation(xyz(p), on); if (!on) { b.by = null; return; }
+    if (b.loose) this.loose(b, 0); b.where = where; b.since = this.t; const on = where === 'field', o = b.body; o.setEnabled(on); if (p) o.setTranslation(xyz(p), on); if (!on) { b.by = null; return; }
     if (q) o.setRotation(q, true); o.setLinvel(xyz(v), true); o.setAngvel(xyz(w), true);
   }
+  /** For a moment a piece goes through robots and other pieces: it starts inside of the robot that lets it go. */
+  loose(b, s) { b.loose = s ? this.t + s : 0; const o = b.body; for (let i = 0; i < o.numColliders(); i++) o.collider(i).setCollisionGroups(s ? 0x00020001 : 0x00020003); }
   /** Takes a piece away from the robot, the node, the shelf or the chute that has it. */
   leave(b) { if (b.owner?.held === b) b.owner.held = null; b.owner = null; const h = b.home; b.home = null; if (!h) return; if (h.pieces) h.pieces = h.pieces.filter(o => o !== b); else if (h.piece === b) h.piece = null; }
   gone(b) { this.leave(b); this.put(b, 'none', AWAY); }
@@ -93,7 +101,7 @@ export class Field {
   /** Where a piece is that lies in a node, on a shelf or in the chute: p (m) and its turn q. */
   spot(b) {
     const h = b.home; if (b.where === 'node') return rest(h, b, h.pieces.indexOf(b)); const yaw = Math.atan2(-h.n[2], h.n[0]) / 2, q = { x: 0, y: Math.sin(yaw), z: 0, w: Math.cos(yaw) };
-    if (b.where === 'shelf') return { p: [h.at[0] * IN, (h.at[1] + half(b.kind)) * IN, (h.in + (h.at[2] - h.in) * this.shelves[h.i] / OUT) * IN], q }; const k = clamp((this.t - b.since) / SLIDE, 0, 1), out = -8 + 10 * k; // it slides out of the chute
+    if (b.where === 'shelf') return { p: [h.at[0] * IN, (h.at[1] + (h.lie ? FLAT : half(b.kind))) * IN, (h.in + (h.at[2] - h.in) * this.shelves[h.i] / OUT) * IN], q: h.lie ? grip([h.n[0] * Math.cos(SAG), -Math.sin(SAG), h.n[2] * Math.cos(SAG)], [0, -1, 0]) : q }; const k = clamp((this.t - b.since) / SLIDE, 0, 1), out = -8 + 10 * k; // it slides out of the chute
     return { p: [(h.at[0] + h.n[0] * out) * IN, (h.at[1] + half(b.kind) + 1 - 2 * k) * IN, (h.at[2] + h.n[2] * out) * IN], q };
   }
 
@@ -119,9 +127,12 @@ export class Field {
   /** The charge stations, leaving the community, and the end of auto. Only the server and a match alone decide this. */
   rank() {
     for (const side of ['blue', 'red']) {
-      const own = this.robots.filter(g => g.side === side), b = this.balance[side]; for (const g of own) {
-        const p = g.me, pts = under({ x: p.x / IN, z: p.z / IN, heading: g.sim.heading }, g.spec.size), s = this.stations[side], h = Math.abs(p.x / IN - s.at[0]) < 75 && Math.abs(p.z / IN - s.at[2]) < 85 ? b.holds(g.sim) : { on: false, docked: false }, now = pts.map(([x, z]) => inside('community', side, x, z)); g.dock = { on: h.on, docked: h.docked && g.sim.upright, home: now.every(v => v) };
+      const own = this.robots.filter(g => g.side === side), b = this.balance[side], feel = new Map(); for (const g of own) {
+        const p = g.me, pts = under({ x: p.x / IN, z: p.z / IN, heading: g.sim.heading }, g.spec.size), s = this.stations[side], h = Math.abs(p.x / IN - s.at[0]) < 75 && Math.abs(p.z / IN - s.at[2]) < 85 ? b.holds(g.sim) : { on: false, other: true, by: [] }, now = pts.map(([x, z]) => inside('community', side, x, z)); feel.set(g.sim.body.handle, h); g.dock = { on: h.on, docked: false, home: now.every(v => v) };
         if (!now.some(v => v)) { if (this.early && !g.out) { this.moved[side]++; this.score = this.sum(); g.points += MOBILITY; g.say(`+${MOBILITY}, left the community`); } g.out = true; }
+      }
+      for (const g of own) { // docked (manual 6.4.2): it touches only the station, and partners that the station holds too. So nobody in the whole group that touches each other may touch the carpet
+        const all = new Set([g.sim.body.handle]); for (const k of all) for (const o of feel.get(k).by) if (feel.has(o)) all.add(o); const l = [...all].map(k => feel.get(k)); g.dock.docked = g.sim.upright && l.some(h => h.on) && !l.some(h => h.other);
       }
       const s = station(own.map(g => g.dock), b.level); s.each.forEach((n, i) => { const g = own[i]; g.hab = this.match ? this.left <= END ? n : 0 : n > 2 || g.out ? n : 0; }); // in practice, parking counts after the robot was outside once
       if (this.match && !this.counted && this.clock >= AUTO) { const a = station(own.map(g => g.dock), b.level, true); this.charge[side] = a.total; this.score = this.sum(); a.each.forEach((n, i) => { if (n) own[i].points += n, own[i].say(`+${n}, ${a.engaged ? 'engaged' : 'docked'} in auto`); }); }
@@ -142,9 +153,9 @@ export class Field {
   /** Free pieces: air, nodes, and the ones that left the field. */
   pieces() {
     for (const b of this.all) {
-      if (b.where !== 'field') continue; air(b, DT); const p = b.body.translation(), x = p.x / IN, z = p.z / IN;
+      if (b.where !== 'field') continue; air(b, DT); if (b.loose && this.t >= b.loose) this.loose(b, 0); const p = b.body.translation(), x = p.x / IN, z = p.z / IN;
       if (Math.abs(x) > HALF_L - 66 && !b.body.isSleeping()) { const n = this.nodes.find(n => n.pieces.length < MOST && Math.abs(x - n.at[0]) < 20 && Math.abs(z - n.at[2]) < 18 && lands(n, b, n.pieces.length)); if (n) { this.land(b, n); continue; } }
-      if (b.by && b.shot !== undefined && this.t - b.shot > 1.5) { b.by.say('Missed'); b.by = null; b.shot = undefined; }
+      if (b.by && b.shot !== undefined && this.t - b.shot > 2.5) { b.by.say('Missed'); b.by = null; b.shot = undefined; }
       if (!this.remote && (p.y < -1 || Math.abs(x) > HALF_L + 6 || Math.abs(z) > HALF_W + 6)) { this.gone(b); this.stocks[x > 0 ? 'blue' : 'red'][b.kind]++; } // the human player at that end takes it. A guess
     }
   }
@@ -157,7 +168,7 @@ export class Field {
     if (this.remote) return; const busy = new Set(), { t } = this;
     for (const g of this.robots) {
       if (g.held || this.over) continue; const kind = g.wants, where = g.pose.startsWith('shelf') ? 1 : g.pose.startsWith('chute') ? 2 : g.feeds;
-      if (where === 1) { const list = this.trays.filter(s => s.side === g.side && !busy.has(s)), s = list.includes(g.pilot?.goal) ? g.pilot.goal : g.closest(list, NEAR, true)?.goal; if (s) busy.add(s), this.serve(s, kind, 'shelf'); }
+      if (where === 1) { const list = this.trays.filter(s => s.side === g.side && !busy.has(s)), s = list.includes(g.pilot?.goal) ? g.pilot.goal : g.closest(list, NEAR, true)?.goal; if (s) busy.add(s), this.serve(s, kind, 'shelf', kind === 'cone' && g.wantsLying(s)); }
       if (where === 2) {
         const s = this.chutes.find(s => s.side === g.side); if (!s || busy.has(s)) continue; if (g.pose.startsWith('chute')) { if (g.atChute(s)) busy.add(s), this.serve(s, kind, 'chute'); continue; }
         // a robot without a pose for the chute takes the piece from the carpet
@@ -170,20 +181,21 @@ export class Field {
       const at = this.spot(b); this.leave(b); this.put(b, 'field', at.p.map((v, i) => v + s.n[i] * 4 * IN), s.n.map((v, i) => i === 1 ? -0.5 : v * 1.1), at.q); s.next = t + AGAIN;
     }
   }
-  serve(s, kind, where) {
-    const { t } = this; if (s.piece?.kind === kind || t < s.next) return; if (s.ask?.kind !== kind) s.ask = { kind, t }; if (t - s.ask.t < HAND) return;
-    if (s.piece) { this.stocks[s.side][s.piece.kind]++; this.gone(s.piece); s.ask = { kind, t }; return; } // the wrong one goes back first
+  /** lie: the cone comes on its side, with the tip to the field. */
+  serve(s, kind, where, lie = false) {
+    const { t } = this; if (s.piece?.kind === kind && !!s.lie === lie || t < s.next) return; if (s.ask?.kind !== kind || s.ask.lie !== lie) s.ask = { kind, t, lie }; if (t - s.ask.t < HAND) return;
+    if (s.piece) { this.stocks[s.side][s.piece.kind]++; this.gone(s.piece); s.ask = { kind, t, lie }; return; } // the wrong one goes back first
     const b = (!this.match || this.stocks[s.side][kind] > 0) && this.free(kind); if (!b) { for (const g of this.robots) if (g.side === s.side && g.wants === kind && !g.held) g.hint(`No ${kind}s left`); return; }
-    this.stocks[s.side][kind]--; this.store(b, s, where); s.ask = null;
+    this.stocks[s.side][kind]--; this.store(b, s, where); s.lie = lie; s.ask = null;
   }
 
   // --- for a match over the network: where a piece is, as one number
-  code(b) { return b.where === 'none' ? 0 : b.where === 'field' ? 1 : b.where === 'held' ? 100 + b.owner.id : b.where === 'node' ? 200 + b.home.i * 10 + b.order : (b.where === 'shelf' ? 1000 : 1100) + b.home.i; }
+  code(b) { return b.where === 'none' ? 0 : b.where === 'field' ? 1 : b.where === 'held' ? 100 + b.owner.id : b.where === 'node' ? 200 + b.home.i * 10 + b.order : (b.where === 'shelf' ? b.home.lie ? 1050 : 1000 : 1100) + b.home.i; } // 1050: a cone that lies on the shelf
   setCode(b, code) {
-    this.leave(b); if (code < 2) return this.put(b, code ? 'field' : 'none', code ? null : AWAY);
+    const held = b.where === 'held'; this.leave(b); if (code < 2) { this.put(b, code ? 'field' : 'none', code ? null : AWAY); if (code && held) this.loose(b, LOOSE); return; }
     if (code < 200) { const g = this.robots.find(g => g.id === code - 100); if (g?.held && g.held !== b) this.gone(g.held); this.put(b, 'held', AWAY); b.owner = g ?? { id: code - 100 }; if (g) g.held = b; return; }
     if (code < 1000) { const n = this.nodes[Math.floor((code - 200) / 10)], o = (code - 200) % 10, old = n.pieces.find(x => x.order === o); if (old) this.gone(old); return this.store(b, n, 'node', o); }
-    const s = (code < 1100 ? this.trays : this.chutes)[code % 100]; if (s.piece) this.gone(s.piece); this.store(b, s, code < 1100 ? 'shelf' : 'chute');
+    const s = (code < 1100 ? this.trays : this.chutes)[code % 50]; if (s.piece) this.gone(s.piece); this.store(b, s, code < 1100 ? 'shelf' : 'chute'); s.lie = code >= 1050 && code < 1100;
   }
   /** What is not a robot and not a piece, in whole numbers: clock (1/240 s), angle and rate of the charge stations (blue, red), stocks (cones and cubes of blue, then red), nodes filled in auto (one bit each, blue and red), points of the charge station in auto, robots that left the community in auto. */
   extra() { const { balance: b, stocks: s } = this, bits = side => this.nodes.reduce((n, x) => x.side === side && x.early ? n + 2 ** (x.i % 27) : n, 0), n4 = v => Math.round(v * 1e4); return [Math.round(this.clock / DT), n4(b.blue.angle), n4(b.blue.rate), n4(b.red.angle), n4(b.red.rate), s.blue.cone, s.blue.cube, s.red.cone, s.red.cube, bits('blue'), bits('red'), this.charge.blue, this.charge.red, this.moved.blue, this.moved.red]; }
@@ -196,17 +208,21 @@ export class Field {
 
   /** Would a piece with this place, speed and turn score in one of these nodes? It flies in numbers only. A pole has the same rule as for the real piece. A shelf or a spot on the carpet must be hit well inside: the real ones forgive more, so Ready keeps its word. */
   falls(kind, { p, v, q, w }, nodes) {
-    p = [...p]; v = [...v]; const h = 1 / 120, ghost = { kind, where: 'field', ghost: true, body: { translation: () => xyz(p), linvel: () => xyz(v), angvel: () => xyz(w), rotation: () => q, isSleeping: () => false } }, high = half(kind), left = new Set(nodes);
+    p = [...p]; v = [...v]; const h = 1 / 120, ghost = { kind, where: 'field', ghost: true, body: { translation: () => xyz(p), linvel: () => xyz(v), angvel: () => xyz(w), rotation: () => q, isSleeping: () => false } }, high = half(kind), left = new Set(nodes), inv = { x: -q.x, y: -q.y, z: -q.z, w: q.w };
     for (let i = 0; i < 150 && p[1] > 0.05 && left.size; i++) {
       for (const n of left) {
-        const c = n.pieces.length; if (n.kind === 'cone') { if (lands(n, ghost, c)) return n; continue; } const out = (p[0] / IN - n.at[0]) * n.n[0], side = Math.abs(p[2] / IN - n.at[2]), y = p[1] / IN - n.at[1] - c * CUBE.size, [deep, wide] = n.half;
+        const c = n.pieces.length; if (n.kind === 'cone') { if (lands(n, ghost, c)) return n; const d = rot(inv, [n.at[0] - p[0] / IN, n.at[1] + (c ? CONE.tall - CONE.sit + (c - 1) * CONE.nest : 0) - p[1] / IN, n.at[2] - p[2] / IN]), deep = d[1] + high; if (deep > -0.3 && deep < CONE.tall && Math.hypot(d[0], d[2]) < 4.5) left.delete(n); continue; } // the rim or the side hits the pole
+        const out = (p[0] / IN - n.at[0]) * n.n[0], side = Math.abs(p[2] / IN - n.at[2]), y = p[1] / IN - n.at[1] - c * CUBE.size, [deep, wide] = n.half;
         if (n.kind === 'cube' && y < high + 2.6 && out > deep - 4 && out < deep + 5) left.delete(n); // hits the low wall in front of the shelf
-        else if (v[1] < 0 && y < high + 3) { left.delete(n); if (out > 1 - deep && out < deep - 2.5 && side < wide - 3.5) return n; }
+        else if (v[1] < 0 && y < high + 3) { left.delete(n); if (out > 1 - deep && out < deep - (n.kind === 'hybrid' && kind === 'cube' ? 2.9 : 2.5) && side < wide - 3.5) return n; }
       }
       fly(kind, p, v, h);
     } return null;
   }
 }
+/** Has this pose a way for a piece in the floor intake (low), or for one in the scoring tool? */
+const has = (p, low) => !!p && p.ways.some(w => (w.tool === 'floor') === low);
+const SAG = Math.asin((CONE.base / 2 - CONE.r1) / CONE.tall), FLAT = (CONE.base / 2 + CONE.r1) / 2 * Math.cos(SAG); // a cone that lies: its tip is a little down, and its middle is so many inches over the ground
 const half = kind => kind === 'cone' ? CONE.tall / 2 : CUBE.size / 2; // inches from the carpet to the middle
 
 /** One robot in a match: arm, what it holds, and what its driver asks for. Alone it makes its own field. puppet: another player drives it, and the server says how. */
@@ -216,7 +232,13 @@ export class Game {
     this.use(); this.fresh(); this.f.robots.push(this); if (!shared) this.newField();
   }
   /** Takes the arm and the poses of the robot that the drive simulation has now. */
-  use() { const s = this.spec = this.sim.robot; this.poses = s.poses; this.rig = s.rig; this.flip = 0; this.pose = 'stow'; this.j = {}; for (const k in s.joints) this.j[k] = { at: 0, v: 0, to: 0 }; const can = KINDS.filter(k => s.rig.tools[k]); this.only = s.only ?? (can.length === 1 ? can[0] : null); if (this.only) this.cube = this.only === 'cube'; this.now = null; }
+  use() { const s = this.spec = this.sim.robot; this.poses = s.poses; this.rig = s.rig; this.turned = 0; this.pose = 'stow'; this.j = {}; for (const k in s.joints) this.j[k] = { at: 0, v: 0, to: 0 }; const can = KINDS.filter(k => s.rig.tools[k]); this.only = s.only ?? (can.length === 1 ? can[0] : null); if (this.only) this.cube = this.only === 'cube'; this.now = null; this.tines = []; if (s.rig.forks) this.fork(s.rig.forks); }
+  /** Forks that a partner can drive on: bodies of their own shape, fixed to the robot. They are there only while the forks are down. The wheels of other robots feel them, and so do the carpet and the charge station, bumpers do not.
+   *  They do not give a third place on the station. The tines of 11 are 9.5 in over its own carpet, so they reach over the deck (9.1 in) while 11 stands beside it. To count, 11 would have to hang on them:
+   *  its 136 lb are 17 in outside of the edge of the deck = 2300 in lb. A partner has only its outer wheels on the tines, 68 lb at 6 in inside of the edge = 400 in lb. Even all of its weight on longer tines is under 2200. So nothing lifts 11 here. */
+  fork({ blocks, joint }) {
+    const v = values(this.rig, this.poses.forks.ways[0].to); this.forkAt = v[joint]; for (const b of blocks) { const d = this.R.ColliderDesc.convexHull(new Float32Array(b.p.flatMap(p => carry(this.rig, b.body, v, p, [1, 0, 0]).p.map(c => c * IN)))); if (!d) continue; const c = this.sim.world.createCollider(d.setDensity(0).setFriction(0.1).setRestitution(0).setCollisionGroups(0x00010001), this.sim.body); c.setEnabled(false); this.tines.push(c); this.sim.shell.push(c); }
+  }
   get me() { return this.sim.body.translation(); }
   get stock() { return this.f.stocks[this.side]; } get left() { return this.f.left; }
   /** The piece that the driver wants next. */
@@ -228,12 +250,20 @@ export class Game {
   put(...a) { this.f.put(...a); } free(kind) { return this.f.free(kind); } tally() { this.f.tally(this); } step() { this.f.step(); }
   newField(match = false) { this.f.setup = cleanSetup(this.start.setup); this.f.newField(match); }
   /** Forgets the last match. */
-  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.below = false; this.next = null; this.event = this.caught = null; this.align = this.pilot = null; this.sucking = false; this.setUp(0); this.dir = 0; this.want = this.spent = this.out = false; this.way = null; this.hab = this.warned = 0; this.sure = null; this.dock = { on: false, docked: false, home: false }; }
+  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.below = false; this.turns = null; this.next = this.plan = null; this.late = false; this.event = this.caught = null; this.align = this.pilot = null; this.sucking = false; this.setUp(0); this.dir = 0; this.want = this.spent = this.out = false; this.way = null; this.hab = this.warned = 0; this.sure = null; this.dock = { on: false, docked: false, home: false }; }
   /** Starts with one game piece and the arm down. */
   load() { const kind = this.only ?? (KINDS.includes(this.start.hold) ? this.start.hold : 'cone'), b = this.free(kind); if (b) { this.f.stocks[this.side][kind]--; this.take(b); } this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = this.caught = null; }
-  take(b) { this.f.leave(b); this.put(b, 'held', AWAY); b.owner = this; b.shot = undefined; this.held = b; this.caught = { t: this.t }; }
-  /** After a piece came in: a floor intake hands it over, then the arm goes home. */
-  got(b, low = false, stay = 0.1) { this.take(b); this.below = low; this.busy = this.t + (low && this.poses['feed' + cap(b.kind)] ? this.rig.feed ?? 0 : 0); this.back = Math.max(this.busy, this.t + stay); }
+  take(b) { this.f.leave(b); this.put(b, 'held', AWAY); b.owner = this; b.shot = undefined; this.held = b; this.below = false; this.turns = null; this.caught = { t: this.t }; }
+  /** After a piece came in: a floor intake hands it over, then the arm goes home. It stays in the intake if the driver already chose a row that the intake itself reaches, or if the robot can score this piece only from there. */
+  got(b, low = false, stay = 0.1) {
+    const k = cap(b.kind), rows = HEIGHT.map(h => this.poses[h + k]).filter(Boolean); this.take(b); this.below = low; this.busy = this.t; this.next = this.plan; this.plan = null;
+    if (low && !(this.next && has(this.poses[this.next + k], true)) && !(rows.length && !rows.some(p => has(p, false)))) this.swap(false); this.back = Math.max(this.busy, this.t + stay);
+  }
+  /** The piece goes from the floor intake to the scoring tool, or back (low). Gives false if the robot has no way to do that. */
+  swap(low) { if (!this.poses['feed' + cap(this.held.kind)]) return false; this.turns = low; this.busy = this.t + (this.rig.feed ?? 0); return true; }
+  /** For the network: which way of the pose, and 4 more if the piece is in the floor intake. */
+  get flip() { return this.turned | (this.held && this.below ? 4 : 0); }
+  set flip(v) { this.turned = v & 3; const low = !!(v & 4); if (this.held && low !== this.below) { this.below = low; if (!this.puppet) this.busy = this.t, this.turns = null; } }
   /** The server says that this robot has a piece which this browser missed. */
   received() { const b = this.held; if (b) this.got(b, this.pose.startsWith('floor') && !!this.rig.tools.floor?.pieces?.includes(b.kind)); }
 
@@ -241,10 +271,17 @@ export class Game {
   setPose(name) {
     const all = this.poses, k = HEIGHT.includes(name) ? cap(this.kind) : ''; if (!all[name + k]) { if (!k) return; const can = HEIGHT.some(h => all[h + k]); return this.say(can ? 'This robot does not reach that' : `This robot does not score ${this.kind}s`); }
     if (this.t < this.busy) { this.next = name; return; } // the game piece is still on its way through the robot
+    if (this.held && (k || name === 'stow')) { // is the piece in the tool that this pose needs?
+      const low = this.below, p = k ? all[name + k] : all['carry' + cap(this.held.kind)]; if (k ? !has(p, low) : low && !(p && has(p, true))) { if (this.swap(!low)) { this.next = name; this.back = null; return this.goals(); } if (k) return this.say('This robot does not reach that'); }
+    }
     this.pose = name + k; this.back = null; if (this.spec.turret && !all[this.pose].aim) this.j[this.rig.turret].to = 0; this.goals();
   }
+  /** The ways of a pose that count now, with their numbers: a piece in the floor intake (tool: 'floor') has its own ones. */
+  ways(p) { const all = p.ways.map((w, i) => ({ w, i })), low = !!this.held && this.below, own = all.filter(({ w }) => (w.tool === 'floor') === low); return own.length ? own : all; }
+  /** The way that the robot takes now. */
+  get using() { const l = this.ways(this.poses[this.pose]); return (l.find(o => o.i === this.turned) ?? l[0]).w; }
   goals() { // one of the ways of the pose. The robot hands a piece over, or carries it, in a pose of its own
-    const all = this.poses, c = this.held && cap(this.held.kind), own = !c ? null : this.t < this.busy ? all['feed' + c] : this.pose === 'stow' ? all['carry' + c] : null, w = (own ?? all[this.pose]).ways, to = (w[this.flip] ?? w[0]).to; for (const k in this.j) if (k !== this.rig.turret) this.j[k].to = to[k] ?? 0;
+    const all = this.poses, c = this.held && cap(this.held.kind), own = !c ? null : this.t < this.busy ? all['feed' + c] : this.pose === 'stow' || this.pilot?.down ? all['carry' + c] : null, p = own ?? all[this.pilot?.down ? 'stow' : this.pose], l = this.ways(p), to = (p === all[this.pose] ? this.using : (l[this.turned] ?? l[0]).w).to; for (const k in this.j) if (k !== this.rig.turret) this.j[k].to = to[k] ?? 0;
   }
   /** Row and piece of a scoring pose, or 'shelf' or 'chute'. */
   get aim() { return this.poses[this.pose].aim ?? null; }
@@ -253,13 +290,13 @@ export class Game {
   // --- where things are
   /** Points of the arm in robot axes (m), and directions. cone, cube, low (floor intake): null if the robot has no such tool. */
   reach() {
-    const at = {}; for (const k in this.j) at[k] = this.j[k].at; const one = n => { const t = tool(this.rig, n, at); return t && { at: t.p.map(v => v * IN), dir: t.d, up: t.up ?? [0, 1, 0] }; }, r = { cone: one('cone'), cube: one('cube'), low: one('floor') }; r.main = r[this.kind] ?? r.cone ?? r.cube ?? r.low; r.hold = r.main.at; r.dir = r.main.dir; return r;
+    const at = {}; for (const k in this.j) at[k] = this.j[k].at; const one = n => { const t = tool(this.rig, n, at); return t && { at: t.p.map(v => v * IN), dir: t.d, up: t.up ?? [0, 1, 0] }; }, r = { cone: one('cone'), cube: one('cube'), low: one('floor') }; r.main = (this.held && this.below ? r.low : r[this.kind]) ?? r.cone ?? r.cube ?? r.low; r.hold = r.main.at; r.dir = r.main.dir; return r;
   }
   world(p) { const o = arr(this.me); return rot(this.sim.body.rotation(), p).map((v, i) => v + o[i]); }
   /** Speed of a point of the robot. */
   moving(p) { const b = this.sim.body, c = arr(b.worldCom()), l = arr(b.linvel()), w = arr(b.angvel()), r = p.map((v, i) => v - c[i]), x = cross(w, r); return l.map((v, i) => v + x[i]); }
   /** Place, speed and turn of the piece if it leaves now. still: as if the robot stood still. */
-  launch(still = false) { const r = (this.now ?? this.reach()).main, q = this.sim.body.rotation(), p = this.world(r.at), d = rot(q, r.dir), out = this.poses[this.pose].out ?? 0, m = still ? ZERO : this.moving(p); return { p, v: d.map((c, i) => c * out + m[i]), q: mul(q, grip(r.up, r.dir)), w: still ? ZERO : arr(this.sim.body.angvel()) }; }
+  launch(still = false) { const r = (this.now ?? this.reach()).main, q = this.sim.body.rotation(), p = this.world(r.at), d = rot(q, r.dir), out = this.using.out ?? this.poses[this.pose].out ?? 0, m = still ? ZERO : this.moving(p); return { p, v: d.map((c, i) => c * out + m[i]), q: mul(q, grip(r.up, r.dir)), w: still ? ZERO : arr(this.sim.body.angvel()) }; }
   /** The open goals of a pose. */
   open(pose = this.pose) {
     const a = this.poses[pose]?.aim, { f } = this; if (!a) return []; if (a === 'shelf') return f.trays.filter(s => s.side === this.side); if (a === 'chute') return f.chutes.filter(s => s.side === this.side);
@@ -269,16 +306,22 @@ export class Game {
   closest(list, near = 3, any = false) {
     const me = arr(this.me); let best = null; for (const g of list) { const d = [g.at[0] * IN - me[0], 0, g.at[2] * IN - me[2]], far = Math.hypot(d[0], d[2]); if (far < near && -dot(d, g.n) > (any ? 0 : 0.15)) near = far, best = { goal: g, d, far }; } return best;
   }
+  /** Should the human player lay the cone on its side? The way of the pose for the shelf says so: the one that the robot takes now, or the one for the side that looks to the shelf. */
+  wantsLying(s) {
+    const p = this.poses.shelfCone; if (!p?.ways.some(w => w.lying)) return false; if (this.pose === 'shelfCone') return !!this.using.lying;
+    const look = Math.atan2(s.n[2], -s.n[0]), e = w => Math.abs(wrap(look - (w.face ?? 0) * D - this.sim.heading)); return !!p.ways.reduce((x, y) => e(y) < e(x) ? y : x).lying;
+  }
   target() { return this.aim ? this.closest(this.open(), 2.6) : null; }
 
   // --- auto align: while the driver holds the button, the robot drives itself in front of a goal and stops when it can score
   /** side: 'left' or 'right' as the driver sees it. null: off. */
   setAlign(side) {
-    if (this.climbs) side = null; if (side === this.align) return; this.align = side; this.pilot = null; if (!side || this.over) return;
+    if (this.climbs) side = null; if (side === this.align) return; this.align = side; this.pilot = null; this.late = false; if (!side || this.over) return;
     if (!this.aim) { // no height chosen yet: the highest place that is open. An empty robot goes for a new piece
       const k = cap(this.kind), to = this.held ? ['high', 'mid', 'low'].filter(h => this.poses[h + k] && this.open(h + k).length) : (this.feeds === 2 ? ['chute', 'shelf'] : ['shelf', 'chute']).map(w => w + k).filter(w => this.poses[w]); if (to.length) this.setPose(to[0]);
     }
-    const goal = this.lock(); if (!goal) return this.say('Nothing to align to here'); this.pilot = { goal, near: false, had: this.held, tries: 0 };
+    if (!this.aim && HEIGHT.includes(this.next)) { this.late = true; return; } // first the piece has to get into the right tool
+    const goal = this.lock(); if (!goal) return this.say(this.open().length ? 'Too far away: drive closer first' : 'No free place for this'); this.pilot = { goal, near: false, had: this.held, tries: 0 };
   }
   /** The goal for auto align: the left or right cone pole in the closest grid that has it free, or the left or right shelf. Cubes have one place in each grid, and low goes to the closest free spot. */
   lock() {
@@ -290,37 +333,42 @@ export class Game {
   /** One step of auto align. way: the chosen way of the pose, h: heading that points the tool at the goal. The robot goes to the spot where the tool is right, and the last bit straight at the goal. */
   steer(way, h) {
     const { sim, pilot: a } = this, { cmd } = sim, { goal } = a, n = [goal.n[0], goal.n[2]], look = Math.atan2(n[1], -n[0]), right = [Math.sin(look), Math.cos(look)], p = this.me, me = [p.x / IN, p.z / IN], stand = way.stand + (a.more ?? 0), side = way.side ?? 0;
-    const at = [0, 1].map(i => goal.at[i * 2] + n[i] * stand - right[i] * side), d = [at[0] - me[0], at[1] - me[1]], e = wrap(h - sim.heading), calm = !this.arriving && this.t >= this.busy, clear = this.aim === 'shelf' ? 17 : 14, top = sim.top * cmd.limit, size = Math.min(sim.size.l, sim.size.w) / 2 + ROBOT.bumper + 1.5; cmd.turn = cmd.x = cmd.z = 0; cmd.robot = cmd.slow = false; cmd.face = h;
+    const at = [0, 1].map(i => goal.at[i * 2] + n[i] * stand - right[i] * side), room = sim.size.w / 2 + ROBOT.bumper + 5; if (goal.row === 0) at[1] = clamp(at[1], BARRIER + room, HALF_W - room); // the outer spots on the carpet are wide: not so close to the wall
+    const d = [at[0] - me[0], at[1] - me[1]], e = wrap(h - sim.heading), ramp = goal.row === undefined ? null : BLOCKS.find(b => b.station && Math.abs(at[1] - b.station.at[2]) < b.station.half[1] + sim.size.w / 2 + 5 && b.station.side === this.side), clear = Math.min(way.clear ?? (this.aim === 'shelf' ? 17 : 14), ramp ? Math.max(3, gap(ramp, at) - sim.size.l / 2 - ROBOT.bumper) : 99), top = sim.top * cmd.limit, size = Math.min(sim.size.l, sim.size.w) / 2 + ROBOT.bumper + 1.5; cmd.turn = cmd.x = cmd.z = 0; cmd.robot = cmd.slow = false; cmd.face = h;
     const out = -(d[0] * n[0] + d[1] * n[1]), lat = d[0] * right[0] + d[1] * right[1]; // inches that are left: towards the goal (+: still too far away), and to the right
+    // too close to move the arm (way.clear: so many inches before the spot it touches nothing): first back with the arm down. Not if the arm is there already
+    a.up = a.up || out > clear - 1.5 || a.up === undefined && !this.arriving; a.down = !a.up; const calm = a.up && !this.arriving && this.t >= this.busy;
     const fine = Math.abs(out) < 0.6 && Math.abs(lat) < 0.6 && Math.abs(e) < 0.04; a.done = !!this.held && calm && a.near && sim.speed < 0.4 && Math.abs(out) < 2.5 && this.ready; a.wait = a.near && calm && !a.done && !!this.held && (fine || sim.speed < 0.04) ? (a.wait ?? 0) + DT : 0;
     if (a.wait > 0.5) { a.wait = 0; if (Math.abs(lat) > 1 || Math.abs(e) > 0.08 || Math.abs(out) > 3) { a.near = false; a.tries++; } else a.more = [-1.5, 1.5, -3, 3, 0][a.i = ((a.i ?? -1) + 1) % 5]; } // not right there: try a little closer, a little further, or start again
     if (a.done && fine) return; if (sim.tank) return this.tank(at, d, h, calm ? 0 : clear, top, size, n);
     if (!a.near) { // first to a point in front of the goal, around what is in the way
-      const lead = [at[0] + n[0] * (clear - 1), at[1] + n[1] * (clear - 1)], r = route(me, lead, size), to = [r.next[0] - me[0], r.next[1] - me[1]], far = Math.hypot(...to) || 1, last = r.next === lead;
-      if (last && Math.abs(lat) < 2 + Math.max(0, out) * 0.16 && out > -2 && out < 70 && Math.abs(e) < 0.45) a.near = true; else return this.fly(to, Math.abs(pace(last ? far + 5 : r.far)) * (last && far < 1.5 ? 0 : 1));
+      const wall = HALF_W - (Math.abs(e) > 0.45 && n[0] ? Math.hypot(sim.size.l / 2, sim.size.w / 2) + ROBOT.bumper + 1 : 0), lead = [at[0] + n[0] * (clear - 1), clamp(at[1] + n[1] * (clear - 1), -wall, wall)], r = route(me, lead, size), to = [r.next[0] - me[0], r.next[1] - me[1]], far = Math.hypot(...to) || 1, last = r.next === lead;
+      if (last && Math.abs(lat) < 2 + Math.max(0, out) * 0.16 && out > -2 && out < 70 && Math.abs(e) < 0.45) a.near = true; else return this.fly(to, (last ? Math.abs(pace(far + 5)) : Math.min(Math.abs(pace(r.far)), Math.abs(pace(far, 4)) + CORNER)) * (last && far < 1.5 ? 0 : 1));
     }
     if (Math.abs(lat) > 5 + Math.max(0, out) * 0.2) a.near = false; // pushed away
-    const v = !calm && out < clear ? 0 : pace(out, 3.5, 0.17) * clamp(1.4 - Math.abs(e) / 0.3, 0.2, 1), s = clamp(pace(lat), -3, 3); this.fly([-n[0] * v + right[0] * s, -n[1] * v + right[1] * s], Math.hypot(v, s)); // the arm must be up before the last bit
+    const v = a.down ? pace(out - clear - 1) : !calm && out < clear ? 0 : pace(out, 3.5, 0.17) * clamp(1.4 - Math.abs(e) / 0.3, 0.2, 1), s = clamp(pace(lat), -3, 3); this.fly([-n[0] * v + right[0] * s, -n[1] * v + right[1] * s], Math.hypot(v, s)); // the arm must be up before the last bit
   }
   /** A swerve moves in this direction, m/s. */
   fly(to, v) { const { cmd } = this.sim, far = Math.hypot(...to) || 1, s = Math.min(1, Math.min(4, v) / (this.sim.top * cmd.limit)); cmd.x = to[0] / far * s; cmd.z = to[1] / far * s; }
-  /** A tank turns to a point and drives there, forwards or backwards. */
-  roll(to, v) { const { sim } = this, { cmd } = sim; let w = Math.atan2(-to[1], to[0]), k = 1; if (Math.abs(wrap(w - sim.heading)) > Math.PI / 2) w += Math.PI, k = -1; cmd.face = w; cmd.x = k * clamp(1.25 - Math.abs(wrap(w - sim.heading)) / 0.8, 0, 1) * Math.min(1, v / (sim.top * cmd.limit)); }
+  /** A tank turns to a point and drives there, forwards or backwards. It brakes before it turns: turning wheels have no grip left to stop. */
+  roll(to, v) { const { sim } = this, { cmd } = sim; let w = Math.atan2(-to[1], to[0]), k = 1; if (Math.abs(wrap(w - sim.heading)) > Math.PI / 2) w += Math.PI, k = -1; if (Math.abs(wrap(w - sim.heading)) > 0.6 && sim.speed > 0.5) { cmd.face = null; return; } cmd.face = w; cmd.x = k * clamp(1.25 - Math.abs(wrap(w - sim.heading)) / 0.8, 0, 1) * Math.min(1, v / (sim.top * cmd.limit)); }
   /** Auto align for a tank: it goes to the start of a line that ends at the spot, turns, and drives along the line. Also for robots that score to their side: then the line goes along the wall. */
   tank(at, d, h, wait, top, size, n) { // wait: so far away it waits for the arm, inches
-    const { sim, pilot: a } = this, { cmd } = sim, u = [Math.cos(h), -Math.sin(h)], r = [Math.sin(h), Math.cos(h)], ahead = d[0] * u[0] + d[1] * u[1], off = d[0] * r[0] + d[1] * r[1], face = u[0] * n[0] + u[1] * n[1], e = wrap(h - sim.heading), p = this.me, me = [p.x / IN, p.z / IN]; cmd.z = 0;
+    const { sim, pilot: a } = this, { cmd } = sim, { goal } = a, u = [Math.cos(h), -Math.sin(h)], r = [Math.sin(h), Math.cos(h)], ahead = d[0] * u[0] + d[1] * u[1], off = d[0] * r[0] + d[1] * r[1], face = u[0] * n[0] + u[1] * n[1], e = wrap(h - sim.heading), p = this.me, me = [p.x / IN, p.z / IN]; cmd.z = 0;
     if (a.kick > 0) { a.kick -= DT; cmd.face = null; cmd.x = a.back * 0.35; return; } const stuck = on => { a.idle = on && sim.speed < 0.04 && Math.abs(sim.body.angvel().y) < 0.08 ? (a.idle ?? 0) + DT : 0; if (a.idle > 0.5) a.idle = 0, a.kick = 0.4, a.back = -(a.back ?? -1); }; // it cannot turn here: roll a little first
-    const run = 24 + 6 * Math.min(3, a.tries), from = s => [at[0] - s * u[0] * run, at[1] - s * u[1] * run]; a.s ??= Math.abs(face) > 0.5 ? -Math.sign(face) : [1, -1].map(s => ({ s, p: from(s) })).sort((x, y) => (Math.abs(x.p[1]) > HALF_W - 20) - (Math.abs(y.p[1]) > HALF_W - 20) || Math.hypot(x.p[0] - me[0], x.p[1] - me[1]) - Math.hypot(y.p[0] - me[0], y.p[1] - me[1]))[0].s; const { s } = a, left = ahead * s;
+    const turns = Math.hypot(sim.size.l / 2, sim.size.w / 2) + ROBOT.bumper + 1, low = this.side === 'blue' === goal.at[0] < 0 ? BARRIER : -HALF_W, tight = b => b.station && Math.abs(at[1] - b.station.at[2]) < b.station.half[1] + turns + 1;
+    const from = s => { let run = (BLOCKS.some(tight) ? 24 : 38) + 6 * Math.min(3, a.tries), q; do { q = [at[0] - s * u[0] * run, at[1] - s * u[1] * run]; run -= 2; } while (run > -24 && BLOCKS.some(b => tight(b) && gap(b, q) < turns) && (run > 8 || Math.abs(q[0]) < GRID - turns - 1)); if (Math.abs(face) > 0.5) q[1] = clamp(q[1], low + turns, HALF_W - turns); return q; }; // room to turn: between the grid and the charge station, and beside the wall. run less than 0: it turns closer to the grid, and then goes out to its spot
+    a.s ??= Math.abs(face) > 0.5 ? -Math.sign(face) : [1, -1].map(s => ({ s, p: from(s) })).sort((x, y) => (Math.abs(x.p[1]) > HALF_W - 20) - (Math.abs(y.p[1]) > HALF_W - 20) || Math.hypot(x.p[0] - me[0], x.p[1] - me[1]) - Math.hypot(y.p[0] - me[0], y.p[1] - me[1]))[0].s; const { s } = a, left = ahead * s;
     if (!a.near) {
-      if (Math.abs(off) < Math.max(0.8, (left - 10) * 0.16) && Math.abs(e) < 0.3 && left > 9 && left < 90) a.near = true, a.turn = false;
+      if (Math.abs(off) < Math.max(0.8, (left - 10) * 0.16) && Math.abs(e) < 0.3 && left > 7 && left < 90) a.near = true, a.turn = false;
       else {
-        const spot = from(s), way = route(me, spot, size + 1), to = [way.next[0] - me[0], way.next[1] - me[1]], far = Math.hypot(...to), last = way.next === spot; if (far > 8) a.turn = false;
-        if (a.turn ||= last && far < 2.5) { stuck(Math.abs(e) > 0.1); if (Math.abs(e) < 0.06) a.turn = false, a.near = true; return; }
-        this.roll(to, clamp(Math.abs(pace(last ? far : way.far, 2.5, 0.12)), 0.4, 3.4)); return stuck(true);
+        const spot = from(s), way = route(me, spot, size + 3), to = [way.next[0] - me[0], way.next[1] - me[1]], far = Math.hypot(...to), last = way.next === spot; if (far > 8) a.turn = a.stood = false;
+        if (a.turn ||= last && far < 1.6) { if (sim.speed > 0.3 && !a.stood) { cmd.face = null; return; } a.stood = true; stuck(Math.abs(e) > 0.1); if (Math.abs(e) < 0.06) a.turn = false, a.near = true; return; }
+        this.roll(to, cruise(far, way.far)); return stuck(true);
       }
     }
-    if (left < 6 && Math.abs(off) > 2.2 || Math.abs(off) > 12) { a.near = false; a.tries++; return; }
-    cmd.face = Math.abs(left) > 3 ? h - Math.sign(left) * s * Math.atan(clamp(off, -14, 14) / 15) * Math.min(1, Math.abs(left) / 9) : h; if (Math.abs(left) < 0.5 || wait && left < wait) return; cmd.x = s * Math.sign(left) * clamp(Math.abs(pace(left, 1.8, 0.09)), 0.14, 2.4) / top * clamp(1.3 - Math.abs(wrap(cmd.face - sim.heading)) / 0.4, 0, 1);
+    if (left < 6 && Math.abs(off) > (goal.row === 0 ? 5 : 2.2) || Math.abs(off) > 12) { a.near = false; a.tries++; return; }
+    cmd.face = Math.abs(left) > 3 ? h - Math.sign(left) * s * Math.atan(clamp(off, -14, 14) / 15) * Math.min(1, Math.abs(left) / 9) : h; if (a.down) { cmd.face = h; cmd.x = -s * 0.8 / top; return; } if (Math.abs(left) < 0.5 || wait && left < wait) return; cmd.x = s * Math.sign(left) * clamp(Math.abs(pace(left, 1.8, 0.09)), 0.14, 2.4) / top * clamp(1.3 - Math.abs(wrap(cmd.face - sim.heading)) / 0.4, 0, 1);
   }
   /** Would the piece score if it left now? */
   get ready() { const s = this.sure; if (s && s.t === this.t && s.pose === this.pose && s.held === this.held) return s.yes; const yes = this.fires(false); this.sure = { t: this.t, pose: this.pose, held: this.held, yes }; return yes; }
@@ -335,7 +383,7 @@ export class Game {
   // --- driver
   /** Intake on or off. The wanted piece and the place come from setMode. */
   intake(on) {
-    if (this.climbs) on = false; if (on === this.sucking) return; this.sucking = on; const k = cap(this.wants);
+    if (this.climbs) on = false; if (on === this.sucking) return; this.sucking = on; const k = cap(this.wants); this.plan = on && !this.held ? HEIGHT.find(h => this.pose === h + k && has(this.poses[h + k], true)) ?? null : null; // a low row that is already chosen: the piece can stay in the intake
     if (on && !this.held) { const p = [this.poses['floor' + k] ? 'floor' : 'tip', 'shelf', this.poses['chute' + k] ? 'chute' : 'floor'][this.feeds] + k; if (this.poses[p]) this.setPose(p); else this.say(`This robot does not take ${this.wants}s`); }
     else if (!on && !this.held && !this.pilot && /^(floor|tip|shelf|chute)/.test(this.pose)) this.setPose('stow');
   }
@@ -346,11 +394,15 @@ export class Game {
     else if (/^(shelf|chute)/.test(this.pose)) { const p = this.pose.slice(0, 5) + cap(this.wants); this.setPose(this.poses[p] ? p : 'stow'); }
   }
   /** What a height button does: the same one again puts the arm down. */
-  toggle(name) { return this.pose === name + cap(this.kind) ? 'stow' : name; }
-  choose(name) { if (!this.climbs && NET_POSES.includes(name)) this.setPose(name); }
+  toggle(name) { return this.pose === name + (HEIGHT.includes(name) ? cap(this.kind) : '') || this.plan === name ? 'stow' : name; }
+  choose(name) {
+    if (!NET_POSES.includes(name) || this.climbs && !(name === 'forks' || name === 'stow' && this.pose === 'forks')) return; const p = HEIGHT.includes(name) && this.poses[name + cap(this.kind)];
+    if (this.sucking && !this.held && /^(floor|tip)/.test(this.pose)) { if (p && has(p, true)) { this.plan = name; return; } if (name === 'stow' && this.plan) { this.plan = null; return; } } // while the intake runs: for the piece that comes
+    this.setPose(name);
+  }
   shoot() {
     if (this.over || this.climbs) return; const b = this.held; if (!b) return this.say('Nothing to score'); if (!this.aim?.piece) return this.say('Pick a height first'); if (this.t < this.busy) return;
-    const l = this.launch(); this.f.leave(b); this.put(b, 'field', l.p, l.v, l.q, l.w); b.by = this; b.shot = this.t; b.auto = this.f.early; this.held = null; this.gone = this.t; this.back = this.t + 0.4;
+    const l = this.launch(); this.f.leave(b); this.put(b, 'field', l.p, l.v, l.q, l.w); this.f.loose(b, LOOSE); b.by = this; b.shot = this.t; b.auto = this.f.early; this.held = null; this.gone = this.t; this.back = this.t + 0.4;
   }
   say(text) { this.event = { text, t: this.t }; }
   /** A message that can come again and again: not more than every 3 s. */
@@ -361,7 +413,8 @@ export class Game {
   /** Aim, auto align and arm, before the world moves. */
   before() {
     const { sim } = this; if (this.puppet) return this.move(); if (this.over) sim.drive({ x: 0, z: 0, turn: 0 }); sim.cmd.face = sim.cmd.nudge = null;
-    if (this.next && this.t >= this.busy) { const n = this.next; this.next = null; this.setPose(n); } else if (this.back && this.t >= Math.max(this.back, this.busy)) this.setPose('stow');
+    if (this.turns !== null && this.t >= this.busy) { this.below = this.turns; this.turns = null; }
+    if (this.next && this.t >= this.busy) { const n = this.next; this.next = null; this.setPose(n); if (this.late && !this.next) { const side = this.align; this.align = null; this.setAlign(side); } } else if (this.back && this.t >= Math.max(this.back, this.busy)) this.setPose('stow');
     if (this.climbs && !this.over) return this.line(); if (this.sucking && !this.held) this.look();
     if (this.pilot && (this.held !== this.pilot.had || this.over || !this.aim)) this.pilot = null; // scored or picked up: press again for the next one
     if (this.pilot && !this.open().includes(this.pilot.goal)) { const goal = this.lock(); this.pilot = goal && { goal, near: false, had: this.held, tries: 0 }; } // another height, or somebody else was faster
@@ -370,8 +423,8 @@ export class Game {
       if (aim && (this.autoAim || g)) { const w = -Math.atan2(aim.d[2], aim.d[0]) - sim.heading, a = [-2, -1, 0, 1, 2].map(n => w / D + n * 360).filter(v => v >= spec.turret[0] && v <= spec.turret[1]); if (!a.length) a.push(spec.turret[Math.cos(w - spec.turret[0] * D) > Math.cos(w - spec.turret[1] * D) ? 0 : 1]); tu.to = a.reduce((x, y) => Math.abs(y - tu.at) < Math.abs(x - tu.at) ? y : x); } else tu.to = 0;
     }
     if (aim && (!tu || g)) { // the side of the robot that is closer to the goal
-      const n = aim.goal.n, look = Math.atan2(n[2], -n[0]), to = sim.tank && !g ? Math.atan2(-aim.d[2], aim.d[0]) : look, need = p.ways.map((w, i) => { const h = to - (w.face ?? 0) * D; return { i, h, e: Math.abs(wrap(h - sim.heading)) }; }); let best = need.reduce((x, y) => y.e < x.e ? y : x);
-      const now = need[this.flip] ?? need[0]; if (now.e < best.e + 0.35) best = now; if (g) best = need[this.pilot.side ??= best.i]; this.flip = best.i; const w = p.ways[best.i];
+      const n = aim.goal.n, look = Math.atan2(n[2], -n[0]), to = sim.tank && !g ? Math.atan2(-aim.d[2], aim.d[0]) : look, need = this.ways(p).map(({ w, i }) => { const h = to - (w.face ?? 0) * D; return { i, h, e: Math.abs(wrap(h - sim.heading)) }; }); let best = need.reduce((x, y) => y.e < x.e ? y : x);
+      const now = need.find(n => n.i === this.turned) ?? need[0]; if (now.e < best.e + 0.35) best = now; if (g) { best = need.find(n => n.i === this.pilot.side) ?? best; this.pilot.side = best.i; } this.turned = best.i; const w = p.ways[best.i];
       if (g) this.steer(w, best.h);
       else if (this.autoAim) { sim.cmd.face = best.h; if (!sim.tank) { const r = [Math.sin(look), Math.cos(look)], off = aim.d[0] * r[0] + aim.d[2] * r[1] - (w.side ?? 0) * IN, v = clamp(off * 6, -1.5, 1.5); sim.cmd.nudge = [r[0] * v, r[1] * v]; } } // the whole robot turns to the goal without the button. A swerve also moves in front of it
     }
@@ -389,21 +442,30 @@ export class Game {
   /** The driver holds the button. Let go: the robot stops, and the driver has it back. */
   setClimb(on) {
     if (!on) { this.want = this.spent = false; this.way = null; return; } if (this.want || this.over) return; this.want = true; const s = this.f.stations[this.side], p = this.me;
-    if (Math.hypot(p.x / IN - s.at[0], p.z / IN - s.at[2]) > 200) { this.spent = true; return this.say('Drive to your charge station first'); } this.setPose('stow'); this.way = { phase: 'go' };
+    if (Math.hypot(p.x / IN - s.at[0], p.z / IN - s.at[2]) > 200) { this.spent = true; return this.say('Drive to your charge station first'); } if (this.pose !== 'forks') this.setPose('stow'); this.way = { phase: 'go' };
   }
   setUp() { this.up = 0; }
   line() {
     const { sim, way: c } = this, { cmd } = sim, s = this.f.stations[this.side], b = this.f.balance[this.side], p = this.me, me = [p.x / IN, p.z / IN], long = sim.size.l / 2 + ROBOT.bumper, wide = sim.size.w / 2 + ROBOT.bumper, dx = me[0] - s.at[0], dz = me[1] - s.at[2]; this.pilot = null; this.seen = this.aimed = null; cmd.limit = 1; cmd.x = cmd.z = cmd.turn = 0; cmd.robot = cmd.slow = false;
     c.h ??= Math.abs(wrap(sim.heading)) < Math.PI / 2 ? 0 : Math.PI; cmd.face = c.h; const e = Math.abs(wrap(c.h - sim.heading)), go = (x, z = 0) => { cmd.x = x * (sim.tank ? Math.cos(c.h) : 1) / sim.top; cmd.z = sim.tank ? 0 : z / sim.top; }; if (c.phase === 'go' && Math.abs(dx) < s.half[0] + 4 && Math.abs(dz) < s.half[1] && p.y > 3 * IN) c.phase = 'keep';
     if (c.phase === 'go') { // in front of the closer ramp, beside a partner that is already there
-      c.dir ??= dx < 0 ? 1 : -1; if (c.z === undefined) { const most = s.half[1] - wide - 1.5, own = clamp(dz, -most, most), mates = this.f.robots.filter(o => o !== this && Math.abs(o.me.x / IN - s.at[0]) < s.toe + 12 && Math.abs(o.me.z / IN - s.at[2]) < s.half[1]).map(o => ({ z: o.me.z / IN - s.at[2], r: o.spec.size.w / 2 + ROBOT.bumper + 3 + wide })), all = [own, 0, -most, most, ...mates.flatMap(m => [m.z - m.r, m.z + m.r])].filter(z => Math.abs(z) <= most + 0.01 && mates.every(m => Math.abs(z - m.z) >= m.r - 0.1)); c.z = all.length ? all.reduce((x, y) => Math.abs(y - own) < Math.abs(x - own) ? y : x) : own; }
+      c.dir ??= dx < 0 ? 1 : -1; if (c.z === undefined) { const most = s.half[1] - wide - 1.5, lane = this.f.robots.some(o => o !== this && o.side === this.side) ? Math.min(most, wide + 1.5) : 0, own = (dz < 0 ? -1 : 1) * clamp(Math.abs(dz), lane, most), // with partners: not in the middle, so that two fit side by side
+        mates = this.f.robots.filter(o => o !== this && Math.abs(o.me.x / IN - s.at[0]) < s.toe + 12 && Math.abs(o.me.z / IN - s.at[2]) < s.half[1]).map(o => ({ z: o.me.z / IN - s.at[2], r: o.spec.size.w / 2 + ROBOT.bumper + 3 + wide })), all = [own, 0, -most, most, ...mates.flatMap(m => [m.z - m.r, m.z + m.r])].filter(z => Math.abs(z) <= most + 0.01 && mates.every(m => Math.abs(z - m.z) >= m.r - 0.1)); c.z = all.length ? all.reduce((x, y) => Math.abs(y - own) < Math.abs(x - own) ? y : x) : own; }
       const at = [s.at[0] - c.dir * (s.toe + long + 3), s.at[2] + c.z], d = [at[0] - me[0], at[1] - me[1]], r = route(me, at, Math.min(long, wide) + 1.5), to = [r.next[0] - me[0], r.next[1] - me[1]], far = Math.hypot(...to), last = r.next === at; c.still = sim.speed < 0.06 ? (c.still ?? 0) + DT : 0; if (c.still > 1.5) this.hint('Cannot get to the ramp. Is something in the way?');
-      const there = Math.abs(d[1]) < 3 && Math.abs(d[0]) < 14; if (there && e < 0.08) c.phase = 'up'; else if (!sim.tank) this.fly(to, Math.abs(pace(last ? far + 2 : r.far))); else if (!there && !(last && far < 3)) this.roll(to, clamp(Math.abs(pace(last ? far : r.far, 2.5, 0.12)), 0.4, 3)); // a tank turns on the spot there
+      const there = Math.abs(d[1]) < 3 && Math.abs(d[0]) < 14; const high = -b.angle * c.dir / D > 5; // this side of the station is up: nobody gets on it here
+      if (there && e < 0.08 && !high) { c.phase = 'up'; c.slow = 0; } else if (!sim.tank) this.fly(to, last ? Math.abs(pace(far + 2)) : Math.min(Math.abs(pace(r.far)), Math.abs(pace(far, 4)) + CORNER)); else if (!there && !(last && far < 3)) this.roll(to, cruise(far, r.far)); // a tank turns on the spot there
     } else {
-      const over = clamp(pace((c.z ?? dz) - dz), -0.5, 0.5); if (c.phase === 'up') { if (dx * c.dir > -UP.stop) c.phase = 'keep'; else go(c.dir * UP.speed, over); }
+      const mates = this.f.robots.filter(o => o !== this && o.side === this.side && Math.abs(o.me.x / IN - s.at[0]) < s.toe + 6 && Math.abs(o.me.z / IN - s.at[2]) < s.half[1] && o.me.y > 2.5 * IN), ahead = mates.some(o => Math.abs(o.me.z / IN - me[1]) < wide * 2 && (o.me.x / IN - me[0]) * c.dir > 0 && (o.me.x / IN - me[0]) * c.dir < long * 2 + 5); // ahead: it has to push a partner on, gently
+      const over = clamp(pace((c.z ?? dz) - dz), -0.5, 0.5); if (c.phase === 'back') { if (-dx * c.dir > s.toe + long + 1 || (c.slow += DT) > 1.5) c.phase = 'go', c.still = 0; else go(-c.dir * UP.speed, 0); }
+      if (c.phase === 'up') { c.slow = sim.speed < 0.08 ? c.slow + DT : 0; if (dx * c.dir > -(ahead ? UP.behind : UP.stop)) c.phase = 'keep'; else if (c.slow > 0.7 && -dx * c.dir > s.half[0] - 2) c.phase = 'back', c.slow = 0, c.fast = Math.min(1.8, (c.fast ?? 1) * 1.35); /* stuck at the edge, or with the belly on it: out again, and faster */ else go(c.dir * (ahead && -dx * c.dir < s.half[0] - 1 ? UP.push : UP.speed * (c.fast ?? 1)), over); }
       if (c.phase === 'keep') { // drives to the side that is up, slower when the station starts to move
         const lean = b.angle / D, swing = b.rate / D, calm = Math.abs(lean) < 2 && Math.abs(swing) < 3; c.good = calm ? (c.good ?? 0) + DT : 0; if (c.good > 0.15) c.stay = true; else if (Math.abs(lean) > 2.3) c.stay = false;
-        if (!c.stay) go(clamp(lean * UP.lean + swing * UP.swing, -UP.most, UP.most)); if (c.stay && c.good > 0.5 && !c.said) { c.said = true; this.say('Balanced'); }
+        const from = o => o.me.x / IN - s.at[0], close = mates.find(o => Math.abs(o.me.z / IN - me[1]) < wide * 2 - 1 && Math.abs(from(o) - dx) < long * 2 + (o === c.for ? 9 : 4) && Math.abs(from(o)) > UP.behind + 1 && (from(o) - dx) * from(o) > 0), away = close ? -Math.sign(from(close)) : 0; c.for = close;
+        if (Math.abs(dx) > UP.edge + 3) { c.stay = false; c.good = 0; c.hung = sim.speed < 0.12 ? (c.hung ?? 0) + DT : Math.max(0, (c.hung ?? 0) - DT); if (c.hung > 2) { c.phase = 'back'; c.dir = -Math.sign(dx); c.slow = c.hung = 0; c.fast = Math.min(1.8, (c.fast ?? 1) * 1.35); } else go(-Math.sign(dx) * UP.room * (1 + c.hung)); } // too far out: first onto the deck. Faster if it hangs on the edge
+        else if (away && dx * away < UP.behind) { if (dx * away < UP.behind - 1.5 || !c.stay && !c.good) { c.stay = false; c.good = 0; go(away * UP.room); } } // a partner comes up behind: make room
+        else {
+        const v = clamp(lean * UP.lean + swing * UP.swing, -UP.most, UP.most) / (1 + mates.length); if (!c.stay && !(v * dx > 0 && Math.abs(dx) > UP.edge)) go(v); // together they move the weight faster, so each goes slower. Nobody leaves the deck
+        } if (c.stay && c.good > 0.5 && !c.said) { c.said = true; this.say('Balanced'); }
       }
     }
     this.goals(); this.move();
@@ -415,6 +477,7 @@ export class Game {
       const j = this.j[k], [most, acc, lo, hi] = spec.joints[k], e = clamp(goal ? goal[k] : j.to, lo, hi) - j.at, want = Math.sign(e) * Math.min(most, Math.sqrt(2 * acc * 0.8 * Math.abs(e)));
       j.v += clamp(want - j.v, -acc * DT, acc * DT); const move = j.v * DT; if (Math.abs(e) < 0.02 && Math.abs(j.v) < 2 * acc * DT) j.at += e, j.v = 0; else j.at += move;
     }
+    if (this.tines.length) { const down = Math.abs(this.j[this.rig.forks.joint].at - this.forkAt) < 4; if (this.tines[0].isEnabled() !== down) for (const c of this.tines) c.setEnabled(down); } // degrees
     this.now = this.reach();
   }
 
@@ -422,7 +485,7 @@ export class Game {
   /** Is the empty gripper in front of the chute? The opening is 18 in tall. A guess: 8 in to the side. */
   atChute(s) { if (this.arriving) return false; const r = this.now ?? this.reach(), t = r[this.wants] ?? r.main, p = this.world(t.at).map((v, i) => v / IN - s.at[i]), out = dot(p, s.n), side = p[0] * -s.n[2] + p[2] * s.n[0]; return out > -6 && out < 14 && Math.abs(side) < 8 && p[1] > -4 && p[1] < 22; }
   /** Is the empty gripper around the piece on the shelf? Guesses: 4 in to each side, 5 in up or down. */
-  atShelf(s) { const t = this.now[s.piece.kind]; if (!t) return false; const at = this.f.spot(s.piece).p, d = this.world(t.at).map((v, i) => (v - at[i]) / IN), up = rot(this.sim.body.rotation(), t.up); return Math.hypot(d[0], d[2]) < 4 && Math.abs(d[1]) < 5 && (s.piece.kind === 'cube' || up[1] > 0.7); }
+  atShelf(s) { const t = this.now[s.piece.kind]; if (!t) return false; const at = this.f.spot(s.piece).p, d = this.world(t.at).map((v, i) => (v - at[i]) / IN), up = rot(this.sim.body.rotation(), t.up); return Math.hypot(d[0], d[2]) < 4 && Math.abs(d[1]) < 5 && (s.piece.kind === 'cube' || (s.lie ? dot(up, s.n) : up[1]) > 0.7); }
   /** Takes a game piece from the floor, a shelf or the chute. */
   grab() {
     if (this.held || this.over || this.climbs || this.gone !== null && this.t - this.gone < 0.5) return; const { f, pose } = this, kind = this.wants, from = (list, near, stay) => { const s = list.find(s => s.side === this.side && s.piece?.kind === kind && near(s)); if (s) { s.next = this.t + AGAIN; this.got(s.piece, false, stay); } };
@@ -444,5 +507,5 @@ export class Game {
   }
 }
 const TIP = Math.cos(60 * D); // how far the tip of a lying cone may point away from what the tool needs: a guess
-const UP = { stop: 16, speed: 1.3, lean: 0.03, swing: 0.01, most: 0.45 }; // the charge station button: inches before the middle where the balance begins, m/s, m/s for each degree and for each degree per second. Tuned in the sim
+const UP = { stop: 16, behind: 17.5, edge: 19, speed: 1.3, push: 0.7, room: 0.45, lean: 0.03, swing: 0.01, most: 0.45 }; // the charge station button: inches before the middle where the balance begins (behind: with a partner in front), and where a robot stops going out; m/s alone, behind a partner, and to make room for one; m/s for each degree and for each degree per second. Tuned in the sim
 for (const k of ['cones', 'cubes', 'nodes', 't', 'clock', 'running', 'match', 'over', 'score']) Object.defineProperty(Game.prototype, k, { get() { return this.f[k]; }, set(v) { this.f[k] = v; } });

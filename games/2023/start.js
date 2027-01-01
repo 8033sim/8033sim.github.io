@@ -7,8 +7,8 @@ const MIDS = [-16.39, 49.61, 115.61]; // the middle of each grid
 export const START = (station, side) => ({ d: 76, z: MIDS[side === 'red' ? 3 - station : station - 1], turn: 180 });
 /** More spots for players who come later. */
 export const SPARE = [16.6, 82.6].map(z => ({ d: 76, z, turn: 180 })).concat([{ d: 155, z: 130, turn: 0 }, { d: 102, z: -35, turn: 180 }]);
-/** Nobody starts on a charge station. */
-export const blocked = (x, z) => STATIONS.some(s => Math.abs(x - s.at[0]) < s.toe + 0.5 && Math.abs(z - s.at[2]) < s.half[1] + 1);
+/** Nobody starts on a charge station or over a barrier, which is thinner than the steps of fits(). */
+export const blocked = (x, z) => Math.abs(z + 58.48) < 3.5 && Math.abs(x) > 193 || STATIONS.some(s => Math.abs(x - s.at[0]) < s.toe + 0.5 && Math.abs(z - s.at[2]) < s.half[1] + 1);
 /** The bumpers are fully in the own community (6.1.2). */
 export const legal = (pts, k) => pts.every(([x, z]) => inside('community', k > 0 ? 'blue' : 'red', x, z));
 export const RULE = 'Not a legal match start: the bumpers must be in the own community.';

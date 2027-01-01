@@ -4,7 +4,7 @@ import { cleanSetup, lowered } from './game.js';
 
 export const GAME = { id: '2023', name: 'Charged Up', save: 'charged-up-sim-1', climb: 'Balance' };
 /** The choices that a new player starts with. */
-export const VIEW = { robot: 'b01', turret: true, assist: false, hold: 'cone', setup: cleanSetup() };
+export const VIEW = { robot: 'a01', turret: true, assist: false, hold: 'cone', setup: cleanSetup() };
 /** Values from an older version of the page. */
 export const older = v => { v.setup = cleanSetup(v.setup); return v; };
 /** The poses of the four buttons for heights. */
@@ -26,7 +26,7 @@ export function options(c, list) {
   for (const k of view.team === 'red' ? ['red', 'blue'] : ['blue', 'red']) c.option(list, `${side(k)} pieces on the field`, Object.entries(STAGED).map(([id, [name]]) => [id, name]), () => staged(view.setup[k]), v => { view.setup[k] = [...STAGED[v][1]]; c.sent(k); }, 'The four pieces in the middle of the field.', !c.boss && k !== view.team);
 }
 /** The pose of a robot in the pictures. tools/port.mjs measures robots in the same one. */
-export const picture = r => r.poses.highCone ?? r.poses.highCube ?? r.poses.midCone ?? r.poses.midCube ?? r.poses.lowCube ?? r.poses.stow;
+export const picture = r => r.poses.midCone ?? r.poses.midCube ?? r.poses.shelfCone ?? r.poses.lowCube ?? r.poses.stow;
 /** What a robot can do, for the robot page. bar(name, text, part) makes one line. */
 export function card(r, bar) {
   const can = (kind, l) => l.filter(([k]) => r.poses[k + kind]).map(([, name]) => name), rows = [['Cone', 'low'], ['Cube', 'low']].map(([kind]) => [kind, can(kind, [['low', 'low'], ['mid', 'middle'], ['high', 'high']])]).filter(([, l]) => l.length);

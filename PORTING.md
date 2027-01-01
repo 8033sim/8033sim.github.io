@@ -1,12 +1,14 @@
 # Put a robot into the sim
 
+This page is for 2019. For 2023 see [the end of the page](#2023).
+
 A robot is one **port folder**: `robot.json` (how it works) and one STL for each block (how it looks). One command does the rest:
 
 ```bash
 npm run port path/to/folder
 ```
 
-It writes `bots/<id>.json` and `bots/mesh/<id>.json` and puts the robot on the list. Then test it, look at it, and push:
+It writes `games/2019/bots/<id>.json` and `games/2019/bots/mesh/<id>.json` and puts the robot on the list. Then test it, look at it, and push:
 
 ```bash
 ROBOT=<id> node --test test/bots.test.js
@@ -24,7 +26,7 @@ Give several folders to port several robots. To take a robot out, delete its two
 - Writes a line with `LOOK` for everything that you should check. `NOT PORTED` names the mistake in `robot.json`.
 
 ## Two ways to make a port folder
-**From a design script.** `tools/from_design.py` reads the Python designs of our archetype kit and writes the folders. All 22 archetypes came in this way: `python tools/from_design.py <kit> <out> 07 22`, or `all`. The kit is not in this repo.
+**From a design script.** `games/2019/tools/from_design.py` reads the Python designs of our archetype kit and writes the folders. All 22 archetypes came in this way: `python games/2019/tools/from_design.py <kit> <out> 07 22`, or `all`. The kit is not in this repo.
 
 **By hand, from any block CAD.** In Onshape, put the robot in its start pose. Export each group of parts that moves together as one STL, in inches, with the origin on the floor in the middle of the frame. No wheels and no bumpers: the sim draws them. Then write `robot.json`.
 
@@ -86,15 +88,29 @@ Lengths are in inches, angles in degrees, places in the axes of the CAD. All pla
 ] }
 ```
 
-`time`: seconds since the moment before. `on`: how far the middle of the robot has gone to the wall. `up`: height over level 1, the platform is 19 up (level 2: 6). `tilt`: nose up. `to`: joints, also normal ones. What a step leaves out stays as it was. `edge`: from the middle of the robot to the platform at the start. `face`: the side that goes first, 0 front, 180 back, 90 left. `hang`: it stays in the climb at the end. For our kit, `tools/climbs.py` works the steps out from the shapes.
+`time`: seconds since the moment before. `on`: how far the middle of the robot has gone to the wall. `up`: height over level 1, the platform is 19 up (level 2: 6). `tilt`: nose up. `to`: joints, also normal ones. What a step leaves out stays as it was. `edge`: from the middle of the robot to the platform at the start. `face`: the side that goes first, 0 front, 180 back, 90 left. `hang`: it stays in the climb at the end. For our kit, `games/2019/tools/climbs.py` works the steps out from the shapes.
 
 Poses: `stow` always. Cargo: `load` (station), `floor`, `ship`, `r1` `r2` `r3` (rocket). Hatch panels: `hload` (station), `hship`, `h1` `h2` `h3`. Also `carry` and `hcarry` (stowed with a piece). A robot without the cargo tool only takes panels, and the other way round. Leave out what it cannot do.
 
+## 2023
+```bash
+python games/2023/tools/from_design.py <kit> ref/2023/port 03 05     # design scripts of our kit -> port folders
+node --conditions=game2023 games/2023/tools/make.mjs a03 a05          # port folders -> games/2023/bots
+ROBOT=a03 node --conditions=game2023 --test games/2023/test/robots.test.js
+```
+- `make.mjs remove a03` takes a robot out. Do not delete the files by hand.
+- `LOOK` is a note, `WRONG` is a mistake, and then the robot is not written.
+- It checks every pose and the ways between them for collisions with the robot and the field, the limits of the manual for height and reach, and drops or throws a piece many times into each goal. If joints hit each other on the way, it looks for a rule by itself, for example "Lift waits for Arm".
+
 ## The next game
-What stays: the port folder, `tools/port.mjs`, the robot page with its groups, driving, moving blocks, playing together. What changes with the field:
-1. `src/rig.js`: `NAMES` and `AIMS`, the poses of the game and the goal of each one.
-2. `src/game.js`: the pieces, the goals in `field()`, and what counts as scored (`lands` for thrown pieces, `fits` for placed ones).
-3. `tools/port.mjs`: the part "poses" tests each pose against these goals. New kinds of pieces need their tool name there.
-4. `src/field.js` and `data/field.json`: the shapes of the field. `src/keys.js` and `src/main.js`: a button for each pose.
-5. `test/bots.test.js`: the table `LEVEL`.
-6. `src/climb.js`: levels, points and the place of the end game. The path with its steps can stay.
+Shared and ready: driving, moving blocks, pages, menus, settings, online play, server, hosting. The build, the picker page and the server find a game by its folder. Do this, in this order:
+1. Copy the file names of `games/2023/` to `games/<year>/` and write down first what each file gives to the others, as in `games/2023/CONTRACT.md`. With that list several people or agents can work at the same time.
+2. Add the year to `package.json` (`imports`), `build.mjs` (`GAMES`) and `.github/workflows/pages.yml`.
+3. `field.js`, `look.js`, `tools/pack.py`: the field from FIRST's field CAD.
+4. `pieces.js`: the game pieces. Measure the real ones: weight, grip, bounce.
+5. `game.js`, `score.js`: rules and points from the manual. `poses.js`, `keys.js`, `ui.js`, `start.js`: poses, buttons, texts, starting spots.
+6. One simple robot made by hand (`tools/designs/b01.mjs`) is enough to play. The archetypes come later.
+
+Learned with 2023:
+- The field can be a mirror (2023) or turned half a turn (2019): `MIRROR` in `start.js`.
+- Robots need more kinds of scoring than the first plan had: throwing, scoring from the floor intake, pieces that slide inside the robot. Plan them in `poses.js` from the start.

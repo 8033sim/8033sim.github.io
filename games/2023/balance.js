@@ -78,12 +78,12 @@ export class Balance {
     const de = Math.abs(e) < 0.1 * D ? 0 : e, dw = Math.abs(dv) < 0.08 ? 0 : dv; if (!de && !dw) return;
     this.off += de; for (let i = 0; i < this.past.length; i += 2) { this.past[i] += de; this.past[i + 1] += dw; } if (dw) this.place(this.angle, this.rate + dw);
   }
-  /** on: a robot touches the station. docked: and it touches neither the carpet nor something else of the field. Robots and pieces that it touches are not looked at. */
+  /** on: a robot touches the station. other: it touches the carpet or something else of the field. by: other bodies that it touches, or whose forks it stands on (their numbers): robots and pieces. */
   holds(sim) {
-    let on = false, other = false; const see = b => { if (!b) return; if (this.own.has(b.handle)) on = true; else if (b.isFixed()) other = true; };
+    let on = false, other = false; const by = new Set(), me = sim.body.handle; const see = b => { if (!b) return; if (this.own.has(b.handle)) on = true; else if (b.isFixed()) other = true; else if (b.handle !== me) by.add(b.handle); };
     for (const m of sim.modules) see(m.on);
-    for (const c of sim.shell) this.world.contactPairsWith(c, d => { const b = d.parent(); if (!b || !this.own.has(b.handle) && !b.isFixed()) return; let near = false; this.world.contactPair(c, d, m => { for (let i = 0; i < m.numContacts(); i++) if (m.contactDist(i) < 0.001) near = true; }); if (near) see(b); });
-    return { on, docked: on && !other };
+    for (const c of sim.shell) this.world.contactPairsWith(c, d => { const b = d.parent(); if (!b) return; let near = false; this.world.contactPair(c, d, m => { for (let i = 0; i < m.numContacts(); i++) if (m.contactDist(i) < 0.001) near = true; }); if (near) see(b); });
+    return { on, other, docked: on && !other, by: [...by] };
   }
   /** For the picture, in field axes. q is the turn away from the level state. p: deck = middle of its top surface, ramps = middle of their hinge on the deck. */
   parts() {
