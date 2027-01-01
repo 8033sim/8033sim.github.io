@@ -1,5 +1,6 @@
 // The line to the game server. It comes back by itself after a short loss, and the player keeps the robot.
-const SAVE = 'deep-space-game', saved = () => { try { return JSON.parse(sessionStorage.getItem(SAVE)) ?? {}; } catch { return {}; } }, save = v => { try { v ? sessionStorage.setItem(SAVE, JSON.stringify(v)) : sessionStorage.removeItem(SAVE); } catch { /* no storage: a reload of the page then takes a new seat */ } };
+import { GAME } from '#game/ui.js';
+const SAVE = `8033-sim-${GAME.id}`, saved = () => { try { return JSON.parse(sessionStorage.getItem(SAVE)) ?? {}; } catch { return {}; } }, save = v => { try { v ? sessionStorage.setItem(SAVE, JSON.stringify(v)) : sessionStorage.removeItem(SAVE); } catch { /* no storage: a reload of the page then takes a new seat */ } };
 // GitHub Pages only gives out the page. From there, playing together goes to this server
 const FAR = 'wss://d1pez7q1n4239r.cloudfront.net/play';
 export const address = ({ protocol, host, hostname }) => hostname.endsWith('.github.io') ? FAR : `${protocol === 'https:' ? 'wss' : 'ws'}://${host}/play`;

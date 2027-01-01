@@ -4,7 +4,7 @@ Parameters:
   Vpc: { Type: 'AWS::EC2::VPC::Id' }
   Subnet: { Type: 'AWS::EC2::Subnet::Id' }
   FromCloudFront: { Type: String, Description: Prefix list of the CloudFront servers in this region }
-  Bucket: { Type: String, Description: Private bucket that holds server.mjs and DeepSpaceSim.html }
+  Bucket: { Type: String, Description: Private bucket that holds the server and the pages }
   Size: { Type: String, Default: c8a.medium }
   Games: { Type: Number, Default: 4, Description: Most games at the same time }
   Players: { Type: Number, Default: 12, Description: Most players in all games together. aws/settings.json goes before this }

@@ -2,7 +2,6 @@
 // The server's answer comes for a moment that has passed, so it is compared with what this browser had at that moment, and only the difference is corrected.
 import { DT } from './drive.js';
 import { SUB, RATE, SHARE, packInput, readRobot, steer, REST } from './net.js';
-import { BALL } from '#game/game.js';
 
 const KEEP = 160, TICK = 1 / RATE, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
@@ -51,7 +50,7 @@ export class Mirror {
   // --- the server's answer
   take(msg, lag = 0.05) {
     const { f } = this, T = msg.t; for (const e of msg.p) { this.codes[e[0]] = e[1]; if (e.length > 2) this.where[e[0]] = { p: e.slice(2, 5).map(v => v / 1e4), v: e.slice(5, 8).map(v => v / 1e3), q: e.length > 8 ? e.slice(8, 12).map(v => v / 1e4) : null }; }
-    if (this.codes.includes(-1)) return; if (msg.n) [f.stocks.blue, f.stocks.red] = msg.n;
+    if (this.codes.includes(-1)) return; if (msg.n) f.setExtra(msg.n);
     const robots = msg.r.map(readRobot), here = new Set(robots.map(r => r.id)); for (const g of [...f.robots]) if (!here.has(g.id)) { if (g !== this.me) { f.remove(g); this.gone(g); } }
     for (const r of robots) if (!f.robots.some(g => g.id === r.id)) { const g = this.puppet(r.id); if (g) { g.puppet = true; this.place(g, r); this.pose(g, r); for (const b of f.all) if (b.where === 'held' && b.owner.id === g.id) { b.owner = g; g.held = b; } } }
     if (msg.f || !this.synced || T >= this.tick || this.tick - T > KEEP - 20) { if (!this.synced || T >= this.tick || this.tick - T > KEEP - 20) this.tick = T + 3 + Math.ceil(lag * RATE); this.hard(robots); this.synced = true; this.margins.length = 0; this.hush = 10; return; }
@@ -89,17 +88,17 @@ export class Mirror {
     g.off ??= { p: [0, 0, 0], q: [0, 0, 0, 1] }; g.off.p = minus(g.off.p, dp); g.off.q = unit(mul(mul(g.off.q, q), inv(to))); if (g.off.q[3] < 0) g.off.q = g.off.q.map(v => -v);
     for (let k = T; k <= this.tick; k++) { const r = this.hist[k % KEEP]; if (r?.tick !== k || !r.r[g.id]) continue; const o = r.r[g.id]; o.p = plus(o.p, dp); if (hit) o.v = plus(o.v, dv, fade(k)); if (spin) o.w = plus(o.w, dw, fade(k)); o.q = unit(mul(dq, o.q)); }
   }
-  lay(b, s, ahead) { const p = plus(s.p, s.v, ahead); if (s.v[1] < -0.3 || s.p[1] > 0.5) p[1] -= 4.9 * ahead * ahead; p[1] = Math.max(b.kind === 'cargo' ? BALL.r : 0.004, p[1]); b.body.setTranslation(o3(p), true); b.body.setLinvel(o3(s.v), true); if (s.q) b.body.setRotation(o4(unit(s.q)), true); }
+  lay(b, s, ahead) { const p = plus(s.p, s.v, ahead); if (s.v[1] < -0.3 || s.p[1] > 0.5) p[1] -= 4.9 * ahead * ahead; p[1] = Math.max(b.low, p[1]); b.body.setTranslation(o3(p), true); b.body.setLinvel(o3(s.v), true); if (s.q) b.body.setRotation(o4(unit(s.q)), true); }
   piece(b, i, h, T, ahead) {
     const want = this.codes[i], was = h.code[i], now = this.f.code(b);
     if (want !== was) { // the server has it somewhere else. If this browser moved it after that moment, wait for the answer to that
       if (now !== was) { this.miss[i] = 0; return; } const mine = want === 100 + this.me.id || was === 100 + this.me.id || b.by === this.me; if (++this.miss[i] < (mine ? 5 : 1)) return;
-      this.miss[i] = 0; if (mine) this.stats.wrong++; this.f.setCode(b, want); if (want === 1) this.lay(b, this.where[i], Math.min(ahead, 0.25)); else if (want === 100 + this.me.id) { this.me.caught = { t: this.f.t }; this.me.busy = this.f.t + (this.me.rig ? this.me.pose === 'floor' && this.me.poses.feed ? this.me.rig.feed : 0 : this.me.spec.handoff ?? 0); this.me.back = this.f.t + 0.1; } return;
+      this.miss[i] = 0; if (mine) this.stats.wrong++; this.f.setCode(b, want); if (want === 1) this.lay(b, this.where[i], Math.min(ahead, 0.25)); else if (want === 100 + this.me.id) { this.me.received(); } return;
     }
     this.miss[i] = 0; if (want !== 1 || now !== 1 || b.since > h.t) return; const s = this.where[i], o = i * 6, dp = [0, 1, 2].map(k => s.p[k] - h.pos[o + k]), dv = [0, 1, 2].map(k => s.v[k] - h.pos[o + 3 + k]), far = Math.hypot(...dp), fast = Math.hypot(...dv); if (far < 0.004 && fast < 0.05) return;
-    if (b.pile !== null) { if (far < 0.03) return; const n = b.pile; for (const x of this.f.balls) if (x.pile === n) { x.pile = null; x.body.setBodyType(this.f.R.RigidBodyType.Dynamic, true); } }
+    if (b.pile !== null) { if (far < 0.03) return; const n = b.pile; for (const x of this.f.all) if (x.pile === n) { x.pile = null; x.body.setBodyType(this.f.R.RigidBodyType.Dynamic, true); } }
     if (far > 1) { this.lay(b, s, Math.min(ahead, 0.25)); b.since = this.f.t; return; }
-    const part = soft(far), pull = fast > 0.4 ? 0.6 : 0.15, d = plus(dp, dv, Math.min(ahead, 0.15) * 0.5).map(v => v * part), p = a3(b.body.translation()), to = plus(p, d); to[1] = Math.max(to[1], b.kind === 'cargo' ? BALL.r * 0.97 : 0.002); const real = minus(to, p); b.body.setTranslation(o3(to), true); b.body.setLinvel(o3(plus(a3(b.body.linvel()), dv, pull)), true); for (let k = 0; k < 3; k++) this.off[i * 3 + k] -= real[k];
+    const part = soft(far), pull = fast > 0.4 ? 0.6 : 0.15, d = plus(dp, dv, Math.min(ahead, 0.15) * 0.5).map(v => v * part), p = a3(b.body.translation()), to = plus(p, d); to[1] = Math.max(to[1], b.low * 0.97); const real = minus(to, p); b.body.setTranslation(o3(to), true); b.body.setLinvel(o3(plus(a3(b.body.linvel()), dv, pull)), true); for (let k = 0; k < 3; k++) this.off[i * 3 + k] -= real[k];
     for (let k = T; k <= this.tick; k++) { const r = this.hist[k % KEEP]; if (r?.tick === k && r.code[i] === 1) for (let n = 0; n < 3; n++) { r.pos[o + n] += real[n]; r.pos[o + 3 + n] += dv[n] * pull; } }
   }
   /** Back to a match alone. */

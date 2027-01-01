@@ -55,3 +55,5 @@ export function fieldPieces() {
   out.push(tape([-HALF_L, 0], [HALF_L, 0], 'black'));
   return out;
 }
+/** The three driver stations of each side: their middle (z), and how wide one is. Inches. */
+export const WALL = { mid: 0, wide: 1.82 / IN };

@@ -10,9 +10,9 @@ Look at the same file in `games/2019/` first: same style (dense, short names, on
 
 **Ground rules**
 - Only write your own files (list below). If you need a change in another file, say so in your report, or ask the owner with SendMessage.
-- Do not commit, push, stash, reset or switch branch. Do not install anything. The disk is almost full (under 500 MB): no big files. Scratch folder: `/private/tmp/claude-501/s/715010565945/scratchpad/cu23/<your part>/`.
+- Do not commit, push, stash, reset or switch branch. Do not install anything. No big files. Scratch folder (git ignores it): `ref/2023/work/<your part>/`.
 - The computer has 8 GB. One heavy process at a time for you. Scripts and tests finish within about a minute.
-- No Onshape and no downloads. The manual is in `cu23/manual/manual.txt` (text with page marks, in the scratch folder above) and `manual.pdf`. The field CAD is in `cu23/field.npz` + `field.npz.json`.
+- No Onshape and no downloads. The manual is `ref/2023/manual/manual.txt` (text with page marks) and `manual.pdf`. The field CAD is `ref/2023/field.npz` + `field.npz.json`: triangles for each shape, and the list of parts with name, shape number and matrix (mm). `games/2019/tools/pack.py` shows how to read them. Python with numpy and OCP: `~/AgentShape/.venv/bin/python`.
 - This is a rehearsal for a new season: build from the manual and the field CAD only. Do not look up real 2023 robots, other sims or strategy articles.
 - Every number that is not from the manual or the CAD is a guess: mark it `guess` in a comment.
 - No names of persons, emails or home paths in files. Comments and docs in simple, short English. Own art only, no logos.

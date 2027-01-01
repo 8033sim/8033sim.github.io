@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Deep Space Sim</title><style>/*STYLE*/</style></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>8033 SIM</title><style>/*STYLE*/</style></head>
 <body>
 <canvas id="view" tabindex="-1" aria-label="The field"></canvas>
 <div id="hud">
 <div id="board"><span class="red"><i>Red</i><b id="red">0</b></span><span class="clock"><b id="clock">Practice</b><i id="under"></i></span><span class="blue"><b id="blue">0</b><i>Blue</i></span></div>
-<div id="state"><span id="mode" class="swap"><b id="what"></b><kbd class="k">Z</kbd><kbd class="p">D-pad &darr;</kbd><u>to switch</u></span><span id="feed" class="swap"><i>Intake</i><b id="from"></b><kbd class="k">X</kbd><kbd class="p">D-pad &rarr;</kbd><u>to swap</u></span><span id="pose"></span><span id="climb" class="swap" hidden><b>Climb</b><kbd class="k">C</kbd><kbd class="p">D-pad &larr;</kbd><u>hold</u></span><span id="ready" hidden>Ready</span><span id="note" hidden></span><span id="cycle" hidden></span><span id="net" hidden></span><span id="fps" hidden></span></div>
+<div id="state"><span id="mode" class="swap"><b id="what"></b><kbd class="k">Z</kbd><kbd class="p">D-pad &darr;</kbd><u>to switch</u></span><span id="feed" class="swap"><i>Intake</i><b id="from"></b><kbd class="k">X</kbd><kbd class="p">D-pad &rarr;</kbd><u>to swap</u></span><span id="pose"></span><span id="climb" class="swap" hidden><b></b><kbd class="k">C</kbd><kbd class="p">D-pad &larr;</kbd><u>hold</u></span><span id="ready" hidden>Ready</span><span id="note" hidden></span><span id="cycle" hidden></span><span id="net" hidden></span><span id="fps" hidden></span></div>
 <div id="speed"><b id="mph">0.0</b> ft/s</div>
 <button id="open" tabindex="-1"><kbd>Esc</kbd>Menu</button>
 </div>
-<header id="top" hidden><button id="brand" aria-label="Title screen"><em>8033</em> SIM</button><span id="season">2019 Deep Space</span><span id="signal" hidden></span></header>
+<header id="top" hidden><button id="brand" aria-label="Title screen"><em>8033</em> SIM</button><span id="season"></span><span id="signal" hidden></span></header>
 
 <section id="title" class="page" hidden aria-label="Title screen"><div class="hero">
-<p class="over">2019 season</p><h1>Deep Space</h1>
-<nav class="menu" aria-label="Main menu"><button id="solo">Singleplayer</button><button id="multiplayer">Multiplayer</button><button id="tset">Settings</button><button id="tkeys">Controls</button></nav>
+<p class="over"></p><h1></h1>
+<nav class="menu" aria-label="Main menu"><button id="solo">Singleplayer</button><button id="multiplayer">Multiplayer</button><button id="tset">Settings</button><button id="tkeys">Controls</button><button id="games">Other games</button></nav>
 <div class="card driver"><span class="face" aria-hidden="true"></span><label>Driver name<input class="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Driver"></label></div>
 </div><canvas id="big" aria-hidden="true"></canvas><p class="hints"><span class="k"><kbd>&uarr;&darr;</kbd> Move <kbd>Enter</kbd> Select</span><span class="p"><kbd>Left stick</kbd> Move <kbd>A</kbd> Select</span></p></section>
 

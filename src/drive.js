@@ -28,7 +28,7 @@ const xyz = v => ({ x: v[0], y: v[1], z: v[2] });
 /** The world with the field in it. Several robots can stand in the same one. */
 export function makeWorld(RAPIER) {
   const world = new RAPIER.World({ x: 0, y: -G, z: 0 }); world.timestep = DT;
-  const fixed = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()), add = d => world.createCollider(d.setFriction(0.3).setRestitution(0.1), fixed);
+  const fixed = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()), add = d => world.createCollider(d.setFriction(0.3).setRestitution(0.1).setCollisionGroups(0x0001ffff), fixed);
   add(RAPIER.ColliderDesc.cuboid(20, 0.5, 20).setTranslation(0, -0.5, 0));
   for (const p of fieldPieces()) {
     if (!p.solid) continue;
@@ -142,17 +142,25 @@ export class DriveSim {
       } else goal = tx;
       const roll = rot(q, [Math.cos(m.angle), 0, Math.sin(m.angle)]), hub = rot(q, [m.x, m.y, m.z]).map((v, j) => v + [pos.x, pos.y, pos.z][j]);
       // the wheel feels the floor in 7 directions, so it rolls up ramps and over the cable protector
-      let pen = 0, dir = null;
+      let pen = 0, dir = null, on = null;
       for (let j = -3; j <= 3; j++) {
         const a = j * Math.PI / 12, d = [0, 1, 2].map(n => -up[n] * Math.cos(a) + roll[n] * Math.sin(a));
         const hit = this.world.castRay(new this.R.Ray(xyz(hub), xyz(d)), R, true, undefined, 0x00010001, undefined, body);
-        if (hit && R - hit.timeOfImpact > pen + 1e-6) pen = R - hit.timeOfImpact, dir = d;
+        if (hit && R - hit.timeOfImpact > pen + 1e-6) pen = R - hit.timeOfImpact, dir = d, on = hit.collider.parent();
       }
-      m.load = 0; m.slip = false; m.up = pen;
+      m.load = 0; m.slip = false; m.up = pen; m.on = on; // on: the body that the wheel stands on, null in the air
       if (dir) {
-        const n = dir.map(v => -v), p = hub.map((v, j) => v + dir[j] * (R - pen)), arm = [p[0] - com.x, p[1] - com.y, p[2] - com.z], w = cross([ang.x, ang.y, ang.z], arm), v = [lin.x + w[0], lin.y + w[1], lin.z + w[2]];
+        const n = dir.map(v => -v), p = hub.map((v, j) => v + dir[j] * (R - pen)), arm = [p[0] - com.x, p[1] - com.y, p[2] - com.z], w = cross([ang.x, ang.y, ang.z], arm), v = [lin.x + w[0], lin.y + w[1], lin.z + w[2]], moves = on.isDynamic();
+        if (moves) { const u = on.velocityAtPoint(xyz(p)); v[0] -= u.x; v[1] -= u.y; v[2] -= u.z; } // on a charge station only the speed against its surface counts
         const N = m.load = clamp(this.k * Math.min(pen, 0.02) - this.c * dot(v, n), 0, 6 * this.mass * G / 4);
-        const side = cross(n, roll), long = cross(side, n), size = Math.hypot(...long) || 1, L = long.map(x => x / size), vl = dot(v, L), vs = dot(v, side);
+        const side = cross(n, roll), long = cross(side, n), size = Math.hypot(...long) || 1, L = long.map(x => x / size); let vl = dot(v, L), vs = dot(v, side);
+        // rubber does not creep down a tilted deck: while the robot stands, each wheel remembers its spot on the moving body and is pulled back to it. At most 5 mm, then it slips
+        const held = moves && still; if (!held) m.spot = null;
+        else {
+          const o = on.translation(), t = on.rotation(), rel = [p[0] - o.x, p[1] - o.y, p[2] - o.z]; m.spot ??= rot({ x: -t.x, y: -t.y, z: -t.z, w: t.w }, rel);
+          const away = rot(t, m.spot).map((v, j) => rel[j] - v), far = Math.hypot(...away); if (far > 0.005) m.spot = m.spot.map((v, j) => v + (rot({ x: -t.x, y: -t.y, z: -t.z, w: t.w }, rel)[j] - v) * (1 - 0.005 / far));
+          const k = 20 * Math.min(1, 0.005 / (far || 1)); vl += dot(away, L) * k; vs += dot(away, side) * k;
+        }
         // the wheel spins up and can slip: the grip works against the slip, so a spinning wheel holds less to the side
         const inertia = 1.2, stiff = share / DT * 0.3, hold = s.grip * N, u0 = m.spin * R;
         const free = Math.max(0, motor.stall * (1 - Math.abs(u0) / motor.free)), push = goal - u0;
@@ -168,8 +176,8 @@ export class DriveSim {
         const fl = k * (u - vl), fs = -k * vs;
         m.slip = k < stiff * 0.98; m.spin = u / R;
         const J = [0, 1, 2].map(j => (n[j] * N + L[j] * fl + side[j] * fs) * DT);
-        body.applyImpulseAtPoint(xyz(J), xyz(p), true);
-      } else m.spin += clamp(goal / R - m.spin, -1, 1);
+        body.applyImpulseAtPoint(xyz(J), xyz(p), true); if (moves) on.applyImpulseAtPoint(xyz(J.map(v => -v)), xyz(p), true);
+      } else m.spot = null, m.spin += clamp(goal / R - m.spin, -1, 1);
       m.roll += m.spin * DT;
     });
   }

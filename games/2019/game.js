@@ -2,6 +2,7 @@
 import { IN, HALF_L, HALF_W } from './field.js';
 import { DT, ROBOT } from '../../src/drive.js';
 import { tool, allowed } from '../../src/rig.js';
+import { NAMES } from './poses.js';
 import { HAB, length, level, place, spot } from './climb.js';
 import { clash } from '../../src/room.js';
 
@@ -61,22 +62,31 @@ export function lands(goals, p, v) {
 /** Everything that all robots of a match share: game pieces, bays, points and the clock. */
 /** Speed of auto align, m/s, when there are so many inches to go: as fast as the robot can still brake, and soft at the end. */
 const pace = (left, brake = 4, soft = 0.2) => Math.sign(left) * Math.min(Math.abs(left) * soft, Math.sqrt(2 * brake * Math.abs(left) * IN));
+/** What the side bays of each cargo ship start with. */
+export const cleanSetup = s => { const one = k => (typeof s === 'string' ? s : s?.[k]) === 'panels' ? 'panels' : 'cargo'; return { blue: one('blue'), red: one('red') }; };
+export const HOLDS = ['panel', 'cargo']; // what a robot can start with, the normal one first
+/** Poses that a driver can ask for over the network. The others a robot takes by itself. */
+export const NET_POSES = Object.keys(NAMES).filter(p => !['feed', 'carry', 'hcarry'].includes(p));
+/** Does this robot have its piece still in the floor intake? */
+export const lowered = g => !!g.rig && g.pose === 'floor';
 export class Field {
   constructor(R, world) {
-    this.R = R; this.world = world; Object.assign(this, field()); this.balls = []; this.panels = []; this.robots = []; this.ship = { blue: 'cargo', red: 'cargo' }; this.remote = false; this.t = 0;
+    this.R = R; this.world = world; Object.assign(this, field()); this.balls = []; this.panels = []; this.robots = []; this.setup = cleanSetup(); this.remote = false; this.t = 0;
     this.pins = PINS.map(p => ({ ...p, panel: null, next: 0 })); this.bays.forEach((b, i) => { b.i = i; }); this.pins.forEach((p, i) => { p.i = i; });
     for (let i = 0; i < CARGO; i++) {
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true).setLinearDamping(AIR).setAngularDamping(0.7));
       world.createCollider(R.ColliderDesc.ball(BALL.r).setMass(BALL.mass).setFriction(BALL.grip).setRestitution(BALL.bounce).setFrictionCombineRule(R.CoefficientCombineRule.Max).setRestitutionCombineRule(R.CoefficientCombineRule.Max).setCollisionGroups(0x00020003), body);
-      this.balls.push({ i, body, kind: 'cargo', where: 'none', since: 0, pile: null });
+      this.balls.push({ i, body, kind: 'cargo', where: 'none', since: 0, pile: null, low: BALL.r });
     }
     for (let i = 0; i < DISCS; i++) { // panels are only bodies while they fall or lie on the carpet
       const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true).setLinearDamping(0.3).setAngularDamping(1.5)); body.setEnabled(false);
       world.createCollider(R.ColliderDesc.cylinder(0.2 * IN, PANEL.r * IN).setMass(PANEL.mass).setFriction(0.4).setRestitution(0.1).setCollisionGroups(0x00020003), body);
-      this.panels.push({ i, body, kind: 'panel', where: 'none', since: 0, pile: null, null: false });
+      this.panels.push({ i, body, kind: 'panel', where: 'none', since: 0, pile: null, null: false, spin: true, low: 0.002 });
     }
     this.all = [...this.balls, ...this.panels];
   }
+  // --- for the network: what is not a robot and not a game piece
+  extra() { return [this.stocks.blue, this.stocks.red]; } setExtra([b, r]) { this.stocks.blue = b; this.stocks.red = r; }
   // --- field setup
   put(b, where, p, v = [0, 0, 0]) { if (b.pile != null) { b.pile = null; b.body.setBodyType(this.R.RigidBodyType.Dynamic, true); } b.where = where; b.since = this.t; const on = where === 'field'; b.body.setEnabled(on); if (p) b.body.setTranslation(xyz(p), on); if (on) { b.body.setLinvel(xyz(v), true); b.body.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
   newField(match = false) {
@@ -89,7 +99,7 @@ export class Field {
     for (const k of [-1, 1]) for (const s of [-1, 1]) for (const [d, side, y] of [[6.8, 70.6, 6.5], [16.8, 79.2, 6.5], [26.9, 70.6, 6.5], [37, 79.2, 6.5], [16.8, 69, 14.7], [26.9, 80.8, 14.7]]) this.put(this.balls[i++], 'field', [k * (HALF_L - d) * IN, y * IN, s * side * IN]);
     this.balls.forEach((b, n) => { b.pile = n < 24 ? Math.floor(n / 6) : null; if (b.pile !== null) b.body.setBodyType(this.R.RigidBodyType.Fixed, false); }); // a pile rests until a robot comes near
     // cargo ship: cargo in the two front bays. The six side bays start with cargo or with null panels, as the teams choose (manual 5.1)
-    for (const b of this.bays) if (b.level === 'ship') { if (b.n[2] && this.ship[b.side] === 'panels') this.hang(this.free(this.panels), b, true); else this.store(this.balls[i++], b); }
+    for (const b of this.bays) if (b.level === 'ship') { if (b.n[2] && this.setup[b.side] === 'panels') this.hang(this.free(this.panels), b, true); else this.store(this.balls[i++], b); }
     for (const p of this.pins) { p.panel = null; p.next = 0; this.hangPin(p); }
     for (const g of this.robots) g.load();
   }
@@ -163,7 +173,7 @@ export class Field {
 /** One robot in a match: arm, what it holds, and what its driver asks for. Alone it makes its own field. puppet: another player drives it, and the server says how. */
 export class Game {
   constructor(sim, side = 'blue', shared = null, id = 0) {
-    this.sim = sim; this.side = side; this.R = sim.R; this.id = id; this.puppet = false; this.f = shared ?? new Field(sim.R, sim.world); this.pose = 'stow'; this.autoAim = true; this.align = null; this.pilot = null; this.up = 0; this.hab = 0; this.start = { ship: { blue: 'cargo', red: 'cargo' }, hold: 'cargo' };
+    this.sim = sim; this.side = side; this.R = sim.R; this.id = id; this.puppet = false; this.f = shared ?? new Field(sim.R, sim.world); this.pose = 'stow'; this.autoAim = true; this.align = null; this.pilot = null; this.up = 0; this.hab = 0; this.start = { setup: cleanSetup(), hold: 'cargo' };
     this.use(); this.fresh();
     const R = this.R; this.tool = sim.world.createCollider(R.ColliderDesc.cuboid(7 * IN, 3 * IN, 6.5 * IN).setDensity(0).setFriction(0.1).setRestitution(0).setCollisionGroups(0x00040001), sim.body);
     this.f.robots.push(this); if (!shared) this.newField();
@@ -177,11 +187,13 @@ export class Game {
   get me() { return this.sim.body.translation(); }
   get stock() { return this.f.stocks[this.side]; } get panelStock() { return this.f.discs[this.side]; } get left() { return this.f.left; }
   put(...a) { this.f.put(...a); } free(list) { return this.f.free(list); } hang(...a) { this.f.hang(...a); } store(...a) { this.f.store(...a); } hangPin(p) { this.f.hangPin(p); } tally() { this.f.tally(this); } step() { this.f.step(); }
-  newField(match = false) { this.f.ship = { ...this.start.ship }; this.f.newField(match); }
+  newField(match = false) { this.f.setup = { ...this.start.setup }; this.f.newField(match); }
   /** Forgets the last match. */
   fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = this.caught = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; this.setUp(0); this.dir = 0; this.want = this.spent = this.sink = this.out = false; this.way = null; this.hab = this.warned = 0; }
   /** Starts with one game piece and the arm down. */
   load() { this.take(this.free((this.spec.only ?? this.start.hold) === 'panel' ? this.panels : this.balls)); this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = this.caught = null; }
+  /** The server says that this robot has a piece which this browser missed. */
+  received() { this.caught = { t: this.f.t }; this.busy = this.f.t + (this.rig ? this.pose === 'floor' && this.poses.feed ? this.rig.feed : 0 : this.spec.handoff ?? 0); this.back = this.f.t + 0.1; }
   take(b) { this.put(b, 'held', [0, -5, 0]); b.owner = this; b.by = null; b.bay = null; this.held = b; this.caught = { t: this.t }; }
   setPose(name) {
     const all = this.poses;
@@ -318,7 +330,7 @@ export class Game {
   /** Both choices stay until the driver changes them, also after scoring and in the next match.
    *  on: hatch panels. The intake then takes panels and no cargo, and the empty robot gets ready by itself at the loading station. feed: the intake takes cargo from the loading station, not from the floor. */
   setMode(on, feed = false) {
-    if (this.spec.only) on = this.spec.only === 'panel';
+    feed = !!feed;    if (this.spec.only) on = this.spec.only === 'panel';
     if (feed !== !!this.feed) { this.feed = feed; if (this.sucking && !this.held && !this.hatch) this.sucking = false; } // the held button starts again in the new place
     if (on === !!this.hatch) return; this.hatch = on; this.parked = false; if (this.held) return; if (on) this.setPose('hload'); else if (this.pose === 'hload') this.setPose('stow');
   }

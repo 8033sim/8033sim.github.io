@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>8033 SIM</title><style>/*STYLE*/
+html,body{overflow:auto}main{min-height:100%;display:grid;align-content:center;justify-items:center;gap:30px;padding:40px 24px}main h1 em{color:var(--ice)}
+#list{display:flex;flex-wrap:wrap;justify-content:center;gap:22px}#list a{width:min(380px,86vw);color:var(--ink);text-decoration:none;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;transition:transform .15s,border-color .15s}
+#list a:hover,#list a:focus-visible{transform:translateY(-4px);border-color:var(--ice)}#list svg{display:block;width:100%;background:#0b2026}#list div{padding:18px 22px 20px}#list small{color:var(--soft);font-size:14px}#list strong{display:block;font:400 38px/1.05 var(--head);text-transform:uppercase}
+@media (prefers-reduced-motion:reduce){#list a{transition:none}}</style></head>
+<body><main><h1><em>8033</em> SIM</h1><nav id="list" aria-label="Choose a game">
+<a href="2019/"><svg viewBox="0 0 380 190" aria-hidden="true"><path d="M0 150h380v40H0z" fill="#12323a"/><circle cx="140" cy="104" r="47" fill="#f47a20"/><path d="M93 104h94M140 57c-26 27-26 67 0 94M140 57c26 27 26 67 0 94" fill="none" stroke="#c95c10" stroke-width="3"/><circle cx="252" cy="92" r="43" fill="none" stroke="#f2c318" stroke-width="32"/><circle cx="252" cy="92" r="59" fill="none" stroke="#f6f7f7" stroke-width="5"/></svg><div><small>2019</small><strong>Deep Space</strong></div></a>
+<a href="2023/"><svg viewBox="0 0 380 190" aria-hidden="true"><path d="M0 150h380v40H0z" fill="#12323a"/><path d="M139 40h14l31 103h20v12H88v-12h20z" fill="#f5c518"/><path d="M129 73h34l8 25h-50z" fill="#ffe07a"/><rect x="222" y="74" width="82" height="80" rx="19" fill="#8a4be8"/><path d="M237 92c16-7 36-7 52 0" fill="none" stroke="#b98cf7" stroke-width="5" stroke-linecap="round"/></svg><div><small>2023</small><strong>Charged Up</strong></div></a>
+</nav></main><script>
+if (/^#[A-Za-z]{4}$/.test(location.hash)) location.replace('2019/' + location.hash); // links to a room from before the second game
+const l = [...document.querySelectorAll('#list a')], go = d => l[(Math.max(0, l.indexOf(document.activeElement)) + d + l.length) % l.length].focus(); l[0].focus({ focusVisible: false });
+addEventListener('keydown', e => { if (/^Arrow(Right|Down)$/.test(e.key)) go(1); else if (/^Arrow(Left|Up)$/.test(e.key)) go(-1); });
+let was = [0, 0, 1]; setInterval(() => { const p = [...navigator.getGamepads?.() ?? []].find(Boolean); if (!p) return; const b = i => p.buttons[i]?.pressed ? 1 : 0, x = p.axes[0] ?? 0, now = [b(15) || +(x > 0.6), b(14) || +(x < -0.6), b(0)]; if (now[0] && !was[0]) go(1); if (now[1] && !was[1]) go(-1); if (now[2] && !was[2]) (l.includes(document.activeElement) ? document.activeElement : l[0]).click(); was = now; }, 50);
+</script></body></html>

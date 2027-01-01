@@ -1,12 +1,11 @@
-// The picture: field and robot from the CAD, tape, wheels, light.
+// The picture: hall, carpet, tape, robots and light. The field and its game pieces come from look.js of the game.
 import * as T from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import fieldData from '#game/data/field.json';
 import { fieldPieces, IN, HALF_L, HALF_W } from '#game/field.js';
 import { makeRobot, extent } from './body.js';
 import { arena } from './arena.js';
-import { BALL, PANEL, CARGO, DISCS } from '#game/game.js';
+import { dress } from '#game/look.js';
 
 const mesh64 = s => { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)), v = new Int16Array(b.buffer), p = new Float32Array(v.length); for (let i = 0; i < v.length; i++) p[i] = v[i] / 2000; const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); return toCreasedNormals(g, 0.6); };
 /** Without the faces that lie flat on the carpet: nobody sees them, and they flicker through it. */
@@ -21,17 +20,6 @@ const MAT = {
 const paint = draw => { const c = document.createElement('canvas'); c.width = c.height = 256; draw(c.getContext('2d')); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
 const area = (x, color, pts) => { x.fillStyle = color; x.beginPath(); pts.forEach(([u, v]) => x.lineTo(u * 256, (1 - v) * 256)); x.fill(); };
 const band = (x, color, v0, v1) => area(x, color, [[0, v0], [1, v0], [1, v1], [0, v1]]);
-// where on the picture a point of the field is (inches), and the picture. Stripes and windows follow the pictures of the manual, without logos
-const PAINT = {
-  Nose: { uv: (x, y) => [0.5, (y - 93) / 32], draw: (c, team) => { band(c, team, 0, 1); band(c, BLACK, 0, 0.04); band(c, WHITE, 0.6, 0.625); band(c, BLACK, 0.625, 1); } },
-  Wing: { uv: (x, y) => [(Math.abs(Math.abs(x) - 96) - 17.4) / 28.6, y / 65], draw: (c, team) => {
-    const edge = v => Math.max(0, 1 - v) ** 1.8, curve = (a, b) => { const p = []; for (let i = 0; i <= 32; i++) p.push([edge(i / 32) * a + b, i / 32]); return [[0, 0], ...p, [0, 1]]; };
-    band(c, BLACK, 0, 1); area(c, team, curve(0.9, 0)); area(c, BLACK, curve(0.6, 0)); area(c, WHITE, curve(0.55, 0));
-  } },
-  Side: { uv: (x, y) => [(Math.abs(x) - 74.4) / 30.6, (y - 8) / 23.5], draw: (c, team) => { band(c, team, 0, 1); band(c, WHITE, 0.52, 0.8); area(c, WHITE, [[0, 0], [0.3, 0], [0.16, 0.34], [0, 0.42]]); area(c, BLACK, [[0.34, 0], [0.4, 0], [0.22, 0.4], [0.14, 0.42]]); } },
-  Window: { uv: (x, y) => [(Math.abs(x) - 74.6) / 30.4, (y - 31.5) / 16.3], draw: (c, team) => { band(c, team, 0, 1); area(c, '#aeb6bb', [[0, 1], [0, 0.78], [0.42, 0.62], [0.72, 0], [1, 0], [1, 1]]); area(c, '#23292e', [[0.05, 0.95], [0.05, 0.84], [0.47, 0.68], [0.76, 0.06], [0.95, 0.06], [0.6, 0.95]]); } },
-};
-const PARTS = { Drivebase: '#c4cbcf', 'Turret and elevator': '#eceff0', Carriage: '#4b5459', Arm: BLUE, Intake: '#5b666c' };
 
 function carpet() { // almost plain: a very fine grain, so that the eye can see the speed
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), d = x.createImageData(256, 256);
@@ -49,29 +37,8 @@ export function makeScene(canvas) {
 
   const floor = new T.Mesh(new T.PlaneGeometry(HALF_L * 2 * IN + 6, HALF_W * 2 * IN + 2.4), new T.MeshStandardMaterial({ map: carpet(), color: '#43474c', roughness: 1 }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-  const around = arena(scene, BLUE, RED);
+  const around = arena(scene, BLUE, RED), look = dress(scene, { T, mesh64, lifted, MAT, paint, area, band, BLUE, RED, BLACK, WHITE }), made = new Map(); // look: the field and the game pieces, from the folder of the game
 
-  const net = paint(x => { x.clearRect(0, 0, 256, 256); x.fillStyle = '#1b1e20'; x.fillRect(0, 0, 256, 30); x.fillRect(0, 0, 30, 256); }); net.wrapS = net.wrapT = T.RepeatWrapping;
-  for (const [name, data] of Object.entries(fieldData.groups)) {
-    const g = lifted(mesh64(data)), clear = name === 'glass' || name === 'frost', team = /^blue/.test(name) ? BLUE : RED, art = PAINT[name.replace(/^(blue|red)/, '')], p = g.attributes.position;
-    let mat = MAT[name];
-    if (art || name === 'net') {
-      const uv = new Float32Array(p.count * 2), at = art?.uv ?? ((x, y, z) => [(Math.abs(Math.abs(x) - 88) < 0.5 ? z : x) / 4.4, y / 4.4]);
-      for (let i = 0; i < p.count; i++) uv.set(at(p.getX(i) / IN, p.getY(i) / IN, p.getZ(i) / IN), i * 2);
-      g.setAttribute('uv', new T.BufferAttribute(uv, 2)); mat = art ? { map: paint(x => art.draw(x, team)) } : { map: net, transparent: true, depthWrite: false };
-    }
-    const m = new T.Mesh(g, new T.MeshStandardMaterial({ roughness: 0.7, side: T.DoubleSide, ...mat })); m.castShadow = !clear && name !== 'net'; m.receiveShadow = !clear; if (clear) m.renderOrder = 2; else if (name === 'net') m.renderOrder = 1; scene.add(m);
-  }
-  // the lowest tube of the guardrails is open in the CAD: a plate closes it and goes through the carpet, so the edge is clean
-  for (const z of [-1, 1]) { const m = new T.Mesh(new T.BoxGeometry(HALF_L * 2 * IN, 4.1 * IN, 0.9 * IN), new T.MeshStandardMaterial(MAT.frame)); m.position.set(0, 1.05 * IN, z * (HALF_W + 0.25) * IN); m.receiveShadow = true; scene.add(m); }
-  // white vision targets: two strips of 5 1/2 x 2, 14.5 degrees, 8 apart at the closest points (manual 4.10). And 3 in of black tape beside the windows
-  const strip = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, side: T.DoubleSide }), sticker = new T.PlaneGeometry(2 * IN, 5.5 * IN), black = new T.MeshStandardMaterial({ color: '#1b1e20', roughness: 0.9, side: T.DoubleSide }), tapeUp = new T.PlaneGeometry(3 * IN, 40 * IN);
-  const mark = (x, top, z, nx, nz) => { for (const k of [1, -1]) { const h = new T.Group(); h.position.set(k * (x + nx * 0.25) * IN, (top - 2.91) * IN, k * (z + nz * 0.25) * IN); h.rotation.y = Math.atan2(k * nx, k * nz); for (const s of [-1, 1]) { const m = new T.Mesh(sticker, strip); m.position.x = s * 5.66 * IN; m.rotation.z = s * 14.5 * Math.PI / 180; h.add(m); } scene.add(h); } };
-  for (const s of [-1, 1]) {
-    mark(-96, 39.1, s * 131, 0, -s); for (const t of [-1, 1]) mark(-96 + t * 14.75, 31.5, s * 140.3, t * 0.877, -s * 0.481);
-    for (const x of [-64.4, -42.6, -20.9]) mark(x, 31.4, s * 27.9, 0, s); mark(-104.9, 31.4, s * 11.15, -1, 0); mark(-324.2, 31.5, s * 135.1, 1, 0);
-    for (const b of [-108, -36, 36]) for (const z of [b + 3.5, b + 68.5]) { const m = new T.Mesh(tapeUp, black); m.position.set(s * (HALF_L - 0.2) * IN, 57 * IN, z * IN); m.rotation.y = Math.PI / 2; scene.add(m); }
-  }
   const TAPE = { white: '#f4f6f6', black: '#141618', blue: BLUE, red: RED };
   for (const p of fieldPieces()) if (p.kind === 'tape') {
     const [x0, z0] = p.from, [x1, z1] = p.to, n = Math.hypot(x1 - x0, z1 - z0), m = new T.Mesh(new T.PlaneGeometry(n * IN, p.wide * IN), new T.MeshStandardMaterial({ color: TAPE[p.color === 'team' ? p.side : p.color], roughness: 0.95, polygonOffset: true, polygonOffsetFactor: p.color === 'black' ? -1 : -2, polygonOffsetUnits: p.color === 'black' ? -1 : -2 }));
@@ -80,26 +47,12 @@ export function makeScene(canvas) {
 
   // --- robots: each is built once, one is on the field
   const built = {}; let bot = null, color = BLUE;
-  const get = spec => built[spec.id] ??= makeRobot(spec, mesh64, PARTS);
+  const get = spec => built[spec.id] ??= makeRobot(spec, mesh64, look.cad);
   const use = spec => { if (bot) scene.remove(bot.group); bot = get(spec); bot.bumperMat.color.set(color); scene.add(bot.group); };
   /** The robot of another player, with the name above it. */
   const spare = {}, label = name => { const c = document.createElement('canvas'); c.width = 512; c.height = 96; const x = c.getContext('2d'); x.font = '700 60px "Avenir Next","Segoe UI",sans-serif'; const w = Math.min(500, x.measureText(name).width + 44); x.fillStyle = 'rgba(14,17,21,.72)'; x.beginPath(); x.roundRect(256 - w / 2, 4, w, 88, 26); x.fill(); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(name, 256, 50, 480); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; const s = new T.Sprite(new T.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(0.72, 0.135, 1); return s; };
-  const extra = (spec, side, name, sim) => { const b = spare[spec.id]?.pop() ?? makeRobot(spec, mesh64, PARTS); b.bumperMat.color.set(side === 'blue' ? BLUE : RED); b.setWheels(sim.modules, sim.radius); b.tag = label(name); scene.add(b.group, b.tag); return b; };
+  const extra = (spec, side, name, sim) => { const b = spare[spec.id]?.pop() ?? makeRobot(spec, mesh64, look.cad); b.bumperMat.color.set(side === 'blue' ? BLUE : RED); b.setWheels(sim.modules, sim.radius); b.tag = label(name); scene.add(b.group, b.tag); return b; };
   const drop = b => { scene.remove(b.group, b.tag); b.tag.material.map.dispose(); b.tag.material.dispose(); (spare[b.spec.id] ??= []).push(b); };
-  // --- cargo
-  const round = new T.SphereGeometry(BALL.r, 32, 20), orange = new T.MeshStandardMaterial({ color: '#f47a20', roughness: 0.7 }), seam = new T.MeshStandardMaterial({ color: '#c95c10', roughness: 0.8 }), line = new T.TorusGeometry(BALL.r * 0.992, 0.0035, 6, 48);
-  const cargo = Array.from({ length: CARGO }, () => { const m = new T.Mesh(round, orange); m.castShadow = m.receiveShadow = true; m.add(new T.Mesh(line, seam)); const b = new T.Mesh(line, seam); b.rotation.y = Math.PI / 2; m.add(b); m.visible = false; scene.add(m); return m; });
-  // --- hatch panels: white edge, yellow and dark fields. The axis of the disc is up, as in the physics
-  const disc = isNull => {
-    const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), ringOf = (r, color) => { x.fillStyle = color; x.beginPath(); x.arc(128, 128, r / PANEL.r * 128, 0, 7); x.fill(); };
-    ringOf(PANEL.r, '#f6f7f7'); ringOf(8.4, '#f2c318'); x.fillStyle = '#33383b'; for (const a of [0, Math.PI]) { x.beginPath(); x.arc(128, 128, 8 / PANEL.r * 128, a + 0.45, a + Math.PI - 0.45); x.arc(128, 128, 4.2 / PANEL.r * 128, a + Math.PI - 0.6, a + 0.6, true); x.fill(); } ringOf(3.7, '#f6f7f7');
-    if (isNull) { x.fillStyle = '#ffffff'; x.fillRect(0, 106, 256, 44); } // null panels carry white tape
-    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return new T.MeshStandardMaterial({ map: t, roughness: 0.55, side: T.DoubleSide });
-  };
-  const shape = new T.Shape(); shape.absarc(0, 0, PANEL.r * IN, 0, Math.PI * 2); const hole = new T.Path(); hole.absarc(0, 0, PANEL.hole * IN, 0, Math.PI * 2, true); shape.holes.push(hole);
-  const discGeo = new T.ExtrudeGeometry(shape, { depth: PANEL.thick * IN, bevelEnabled: false, curveSegments: 40 }); { const p = discGeo.attributes.position, u = discGeo.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / (2 * PANEL.r * IN) + 0.5, p.getY(i) / (2 * PANEL.r * IN) + 0.5); }
-  discGeo.translate(0, 0, -PANEL.thick / 2 * IN); discGeo.rotateX(-Math.PI / 2);
-  const discMat = [disc(false), disc(true)], panels = Array.from({ length: DISCS }, () => { const m = new T.Mesh(discGeo, discMat[0]); m.castShadow = m.receiveShadow = true; m.visible = false; scene.add(m); return m; });
   // a soft ring marks the goal that the turret looks at
   const ring = new T.Mesh(new T.RingGeometry(0.235, 0.265, 48), new T.MeshBasicMaterial({ transparent: true, opacity: 0.9, side: T.DoubleSide, depthTest: false, toneMapped: false })); ring.renderOrder = 5; ring.visible = false; scene.add(ring);
   const camera = new T.PerspectiveCamera(58, 1, 0.12, 320);
@@ -111,7 +64,7 @@ export function makeScene(canvas) {
   const models = {}, stage = new T.Scene(), lens = new T.PerspectiveCamera(25, 1, 0.1, 40), from = new T.Vector3(3.5, 1.15, 3.1).normalize(), hoop = new T.Mesh(new T.RingGeometry(0.985, 1, 96), new T.MeshBasicMaterial({ color: '#4d6b70', toneMapped: false, side: T.DoubleSide })), fits = {};
   { stage.environment = scene.environment; stage.environmentIntensity = 0.6; const l = new T.DirectionalLight('#fffaf2', 1.6); l.position.set(3, 6, 3); hoop.rotation.x = -Math.PI / 2; stage.add(new T.HemisphereLight('#ffffff', '#c3ccd1', 1.3), l, hoop); }
   const model = (spec, prepare) => models[spec.id] ??= (() => {
-    const b = makeRobot(spec, mesh64, PARTS), v = new T.Vector3(); prepare(b); const panel = spec.only === 'panel', ball = panel ? new T.Mesh(discGeo, discMat[0]) : new T.Mesh(round, orange); b.group.updateMatrixWorld(true); (panel ? b.plate : b.grip).getWorldPosition(ball.position); if (panel) b.plate.getWorldQuaternion(ball.quaternion); b.group.add(ball); b.group.updateMatrixWorld(true); let r = 0, h = 0;
+    const b = makeRobot(spec, mesh64, look.cad), v = new T.Vector3(); prepare(b); const { mesh: toy, kind } = look.sample(spec), hand = b.hand(kind); b.group.updateMatrixWorld(true); hand.getWorldPosition(toy.position); hand.getWorldQuaternion(toy.quaternion); b.group.add(toy); b.group.updateMatrixWorld(true); let r = 0, h = 0;
     b.group.traverse(m => { const p = m.geometry?.attributes.position; if (p) for (let i = 0; i < p.count; i += 3) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); r = Math.max(r, Math.hypot(v.x, v.z)); h = Math.max(h, v.y); } }); return { b, r, h };
   })();
   /** How far away the camera stands so that the robot stays inside the picture all the way around. */
@@ -129,5 +82,7 @@ export function makeScene(canvas) {
     }
     copy(); gl.setScissorTest(false); gl.setViewport(0, 0, innerWidth, innerHeight);
   };
-  return { gl, scene, camera, around, cargo, panels, discMat, ring, sun, use, extra, drop, turntable, get robot() { return bot.group; }, get grip() { return bot.grip; }, get plate() { return bot.plate; }, get low() { return bot.low; }, setPose: (...j) => bot.set(...j), climb: v => bot.climb(v), setWheels: sim => bot.setWheels(sim.modules, sim.radius), placeWheels: sim => bot.placeWheels(sim.modules), team: c => { color = c === 'blue' ? BLUE : RED; bot?.bumperMat.color.set(color); }, softer: () => { if (sharp > 0.75) { sharp -= 0.25; size(); } else sun.castShadow = false; }, render: () => gl.render(scene, camera) };
+  /** The picture of a game piece. */
+  const piece = b => { let m = made.get(b); if (!m) { made.set(b, m = look.make(b)); m.visible = false; scene.add(m); } return m; };
+  return { gl, scene, camera, around, look, piece, seen: b => made.has(b), ring, sun, use, extra, drop, turntable, get robot() { return bot.group; }, hand: (kind, low) => bot.hand(kind, low), /** How high the arm is. */ reach: () => bot.reach(), setPose: (...j) => bot.set(...j), climb: v => bot.climb(v), setWheels: sim => bot.setWheels(sim.modules, sim.radius), placeWheels: sim => bot.placeWheels(sim.modules), team: c => { color = c === 'blue' ? BLUE : RED; bot?.bumperMat.color.set(color); }, softer: () => { if (sharp > 0.75) { sharp -= 0.25; size(); } else sun.castShadow = false; }, render: () => gl.render(scene, camera) };
 }

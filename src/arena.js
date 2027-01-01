@@ -1,7 +1,7 @@
 // Everything around the field: a dim sports hall, stands with people, driver stations, scoring table. Only for the look: nothing here is solid.
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { IN, HALF_L, HALF_W } from '#game/field.js';
+import { IN, HALF_L, HALF_W, WALL } from '#game/field.js'; // WALL: where the driver stations are. With WALL.substation (2023) the human player and the spare pieces of an alliance are at the other end
 
 const HALL = { x: 17.6, z: 12.6, y: 8.6 }, STATION = 1.829; // half length, half width, height of the walls (m); width of one player station
 const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
@@ -10,7 +10,7 @@ export function arena(scene, BLUE, RED) {
   let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647; // always the same arena
   const mat = (color, more) => new T.MeshStandardMaterial({ color, roughness: 0.85, ...more }), light = (color, more) => new T.MeshBasicMaterial({ color, toneMapped: false, ...more });
   const box = (w, h, d, x, y, z, m, parent = scene) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m); b.position.set(x, y, z); parent.add(b); return b; };
-  const L = HALF_L * IN, W = HALF_W * IN, dummy = new T.Object3D(), color = new T.Color(), unit = new T.BoxGeometry(1, 1, 1);
+  const L = HALF_L * IN, W = HALF_W * IN, MID = WALL.mid * IN, AREA = WALL.area ? { mid: WALL.area.mid * IN, wide: WALL.area.wide * IN } : { mid: 0, wide: 9.14 }, dummy = new T.Object3D(), color = new T.Color(), unit = new T.BoxGeometry(1, 1, 1);
   const many = (geo, m, list, parent = scene) => { const i = new T.InstancedMesh(geo, m, list.length); list.forEach((o, n) => { dummy.position.set(...o.at); dummy.rotation.set(o.tip ?? 0, o.turn ?? 0, 0); dummy.scale.set(...(o.size ?? [1, 1, 1])); dummy.updateMatrix(); i.setMatrixAt(n, dummy.matrix); if (o.color) i.setColorAt(n, color.set(o.color)); }); i.frustumCulled = false; parent.add(i); return i; };
 
   // --- hall: metal siding, columns, and a dark roof on trusses. Every wall is only visible from inside, so the camera from the top looks through the roof
@@ -70,14 +70,22 @@ export function arena(scene, BLUE, RED) {
   const lampSign = (w, h) => { const c = document.createElement('canvas'); c.width = 384; c.height = Math.round(384 * h / w); const t = new T.CanvasTexture(c), x = c.getContext('2d'); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; let was = null;
     const show = (text, col) => { if (was === text + col) return; was = text + col; x.fillStyle = '#07080a'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = col; x.font = `800 ${c.height * 0.92}px "Avenir Next Condensed","Arial Narrow",Arial,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, c.width / 2, c.height * 0.56); x.fillStyle = 'rgba(0,0,0,.28)'; for (let i = 0; i < c.width; i += 8) x.fillRect(i, 0, 1.4, c.height); for (let i = 0; i < c.height; i += 8) x.fillRect(0, i, c.width, 1.4); t.needsUpdate = true; };
     show('', '#000'); return { show, mat: new T.MeshBasicMaterial({ map: t, toneMapped: false }) }; };
+  /** 2023: the human player of an alliance stands at the other end, behind its double substation, with cones and cubes beside him. */
+  const supply = (side, k, col) => {
+    const [a, b] = WALL.substation.map(v => v * IN), mid = (a + b) / 2, end = -k, crew = new T.Group(), edge = (w, d, x, z) => box(w, 0.012, d, end * x, 0, z, mat(col)); scene.add(crew);
+    person(crew, end * (L + 0.8), mid, end > 0 ? Math.PI : 0, col, 2); person(crew, end * (L - 2.3), -W - 0.95, -Math.PI / 2, col, 4); stations.push({ side, n: 0, team: crew });
+    edge(0.05, 3.65, L + 3.0, mid - 0.62); edge(5.66, 0.05, L + 0.17, -W - 1.15); edge(0.05, 0.4, L - 2.66, -W - 0.97); // the tape around the substation area
+    const cube = new T.BoxGeometry(0.235, 0.235, 0.235), cone = mergeGeometries([new T.BoxGeometry(0.212, 0.02, 0.212), new T.CylinderGeometry(0.024, 0.084, 0.3, 20).translate(0, 0.16, 0)]), violet = mat('#6d35b5'), gold = mat('#f2c318', { roughness: 0.6 });
+    for (let i = 0; i < 24; i++) { const c = i % 2, m = new T.Mesh(c ? cube : cone, c ? violet : gold); m.position.set(end * (L + 1.75 + (i >> 3) * 0.34), c ? 0.12 : 0.01, mid - 1.75 + (i % 8) * 0.34); scene.add(m); racks[side].push(m); }
+  };
   const stations = [], racks = {}, clocks = [], ball = new T.SphereGeometry(6.5 * IN, 20, 14), orange = mat('#d96a1c', { roughness: 0.7 }), disc = new T.CylinderGeometry(9.5 * IN, 9.5 * IN, 0.01, 28), yellow = mat('#c9a21f');
   for (const [side, k, col] of [['blue', -1, BLUE], ['red', 1, RED]]) {
     racks[side] = []; const lamp = side === 'blue' ? '#4d8dff' : '#ff4a44', out = k * Math.PI / 2, face = (w, h, m, x, y, z, back) => { const p = new T.Mesh(new T.PlaneGeometry(w, h), m); p.position.set(k * (L + x), y, z); p.rotation.y = back ? out : -out; scene.add(p); return p; };
-    const zone = new T.Mesh(new T.PlaneGeometry(3.05, 9.14), mat('#3a3e46', { roughness: 1 })); zone.rotation.x = -Math.PI / 2; zone.position.set(k * (L + 1.62), -0.004, 0); scene.add(zone);
-    box(0.05, 0.012, 9.14, k * (L + 3.14), 0, 0, mat(col)); for (const s of [-1, 1]) box(3.05, 0.012, 0.05, k * (L + 1.62), 0, s * 4.57, mat(col));
-    for (const s of [-1.5, -0.5, 0.5, 1.5]) box(0.05, 0.3, 0.05, k * (L + 0.03), 2.1, s * STATION, alu);
+    const zone = new T.Mesh(new T.PlaneGeometry(3.05, AREA.wide), mat('#3a3e46', { roughness: 1 })); zone.rotation.x = -Math.PI / 2; zone.position.set(k * (L + 1.62), -0.004, AREA.mid); scene.add(zone);
+    box(0.05, 0.012, AREA.wide, k * (L + 3.14), 0, AREA.mid, mat(col)); for (const s of [-1, 1]) box(3.05, 0.012, 0.05, k * (L + 1.62), 0, AREA.mid + s * AREA.wide / 2, mat(col));
+    for (const s of [-1.5, -0.5, 0.5, 1.5]) box(0.05, 0.3, 0.05, k * (L + 0.03), 2.1, MID + s * STATION, alu);
     for (const n of [1, 2, 3]) {
-      const z = -k * (2 - n) * STATION, sign = lampSign(0.74, 0.2), glow = off.clone(), team = new T.Group(); scene.add(team);
+      const z = MID - k * (2 - n) * STATION, sign = lampSign(0.74, 0.2), glow = off.clone(), team = new T.Group(); scene.add(team);
       face(STATION - 0.05, 0.9, tread, -0.006, 0.46, z); face(STATION - 0.05, 0.9, tread, 0.09, 0.46, z, true);
       box(0.12, 0.12, STATION - 0.1, k * (L + 0.03), 2.07, z, black); box(0.12, 0.015, STATION - 0.1, k * (L + 0.03), 2.0, z, alu); // shutter
       for (const o of [-0.28, 0.28]) box(0.03, 0.14, 0.03, k * (L + 0.03), 2.18, z + o, alu); box(0.07, 0.045, 0.74, k * (L + 0.03), 2.245, z, glow); box(0.07, 0.24, 0.78, k * (L + 0.03), 2.39, z, black);
@@ -90,6 +98,7 @@ export function arena(scene, BLUE, RED) {
       const look = k > 0 ? Math.PI : 0; for (const [o, dx, i] of [[-0.42, 0.72, 0], [0.42, 0.72, 1], [0.02, 1.25, 2]]) { person(team, k * (L + dx), z + o, look, col, n + i * 2 + (k > 0)); if (i < 2) box(0.07, 0.035, 0.15, k * (L + dx - 0.35), 1.08, z + o, black, team); }
       stations.push({ side, n, sign, glow, team, lamp });
     }
+    if (WALL.substation) { supply(side, k, col); continue; }
     const helpers = new T.Group(); scene.add(helpers); for (const s of [-1, 1]) person(helpers, k * (L + 0.85), s * 3.15, (k > 0 ? Math.PI : 0) + s * k * 0.35, col, 3 + s); stations.push({ side, n: 0, team: helpers });
     for (const s of [-1, 1]) {
       box(0.36, 0.05, 2.03, k * (L + 2.7), 0.03, s * 3.3, mat('#c9ced2')); for (let i = 0; i < 6; i++) { const b = new T.Mesh(ball, orange); b.position.set(k * (L + 2.7), 0.21, s * (2.46 + i * 0.336)); scene.add(b); racks[side].push(b); }

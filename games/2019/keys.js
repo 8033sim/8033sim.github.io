@@ -1,4 +1,4 @@
-// The lists on the pages Keyboard and Controller, in the same order as in FRS. What the keys do is in main.js and input.js; test/keys.test.js checks that both say the same.
+// The lists on the pages Keyboard and Controller, in the same order as in FRS. What the keys do is in src/main.js and src/input.js; test/keys.test.js checks that both say the same.
 const STOW = 'Press the same height again to put the arm down.', DOWN = 'The robot lines up by itself. Let go to stop. Steer after that to go back down.';
 export const KEYS = [
   ['Driving', [['Drive forward', 'W', '↑'], ['Drive back', 'S', '↓'], ['Strafe left', 'A'], ['Strafe right', 'D'], ['Turn left', 'J', '←'], ['Turn right', 'L', '→'], ['Slow mode on or off', 'B'], ['Tank gear, high or low', 'G']]],
@@ -17,4 +17,3 @@ export const PADS = [
   ['Game', [['Pause', 'Back'], ['Restart match', 'Start']]],
   ['Menus', [['Move', 'Left stick', 'D-pad'], ['Select', 'A'], ['Back', 'B'], ['Next tab, or teams / archetypes', 'LB', 'RB'], ['Scroll', 'Right stick']]],
 ];
-export const sheet = list => list.map(([title, rows, note]) => `<h2>${title}</h2><div class="card rows">${rows.map(([name, ...caps]) => `<div class="row"><span>${name}</span><span class="caps">${caps.map(c => c === 'hold' ? '<i>hold</i>' : `<kbd>${c}</kbd>`).join('')}</span></div>`).join('')}</div>${note ? `<p class="note">${note}</p>` : ''}`).join('');
