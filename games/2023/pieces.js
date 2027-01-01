@@ -30,7 +30,7 @@ export function makePiece(R, world, kind, i) {
     add(R.ColliderDesc.roundCuboid(CUBE.core * IN, CUBE.core * IN, CUBE.core * IN, CUBE.round * IN).setDensity(0)); const s = HEAVY * 10 * IN * IN; // inertia of a thin skin, about 2/3 of half the size squared
     body.setAdditionalMassProperties(HEAVY, { x: 0, y: 0, z: 0 }, { x: s, y: s, z: s }, { x: 0, y: 0, z: 0, w: 1 }, false); body.setGravityScale(CUBE.mass / HEAVY, false);
   }
-  return { i, kind, body, where: 'none', since: 0, pile: null, spin: true, low: (kind === 'cone' ? 2.3 : CUBE.size / 2 - 0.1) * IN };
+  return { i, kind, body, where: 'none', since: 0, pile: null, calm: 0, spin: true, low: (kind === 'cone' ? 2.3 : CUBE.size / 2 - 0.1) * IN };
 }
 
 /** Air and carpet, each step for a free piece. */
@@ -38,7 +38,7 @@ export function air(piece, dt) {
   const b = piece.body; if (b.isSleeping()) return; const v = b.linvel(), fast = Math.hypot(v.x, v.y, v.z), y = b.translation().y / IN, slow = fast < 0.35;
   if (piece.kind === 'cube') { const floor = y < 6; b.setLinearDamping(PULL * fast / HEAVY + (floor ? 0.5 : 0)); b.setAngularDamping(floor ? 3 : 1); } // the soft skin lies flat on the carpet and brakes: guess
   else { b.setLinearDamping(0.05); b.setAngularDamping(y < 7 ? slow ? 1.5 : 0.6 : 0.2); } // soft rubber on carpet: guess
-  const w = b.angvel(), n = Math.hypot(w.x, w.y, w.z); if (n > 30) b.setAngvel({ x: w.x * 30 / n, y: w.y * 30 / n, z: w.z * 30 / n }, true);
+  const w = b.angvel(), n = Math.hypot(w.x, w.y, w.z); piece.calm = fast < 0.05 && n < 0.2 ? piece.calm + 1 : 0; if (n > 30) b.setAngvel({ x: w.x * 30 / n, y: w.y * 30 / n, z: w.z * 30 / n }, true);
 }
 
 const axis = piece => rot(piece.body.rotation(), [0, 1, 0]);
@@ -52,6 +52,9 @@ export const tip = piece => { const a = axis(piece), n = Math.hypot(a[0], a[2]) 
    Tilt: the inside wall leans 11 degrees. Rubber on the plug (grip about 0.8) slides down as long as the wall is steeper than 39 degrees against the floor: 90 - 39 - 11 = 40. Taken: 35. */
 const SLACK = 0.4, FREE = CONE.open - 0.83 + SLACK, LEAN = Math.cos(35 * D), SIDEWAYS = 1.2; // m/s: in the 30 ms until the pole is 2 in inside, a faster cone would knock it with its rim. guess
 
+/** How high its origin is over a flat floor when the piece touches it, however it is turned. Inches. */
+const reach = (kind, q) => { const u = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(e => rot(q, e)[1]), s = Math.hypot(u[0], u[2]); return kind === 'cone' ? Math.max(CONE.tall / 2 * u[1] + CONE.base / 2 * s, -CONE.tall / 2 * u[1] + CONE.r1 * s) : CUBE.round + CUBE.core * (Math.abs(u[0]) + Math.abs(u[1]) + Math.abs(u[2])); };
+
 /** Does this free piece come to rest in the node now? n: how many pieces are in it already. The caller asks only for pieces that no robot holds. */
 export function lands(node, piece, n = 0) {
   const t = piece.body.translation(), dx = t.x / IN - node.at[0], dz = t.z / IN - node.at[2], y = t.y / IN - node.at[1]; if (Math.abs(dx) > 15 || Math.abs(dz) > 15 || y < -1 || y > 40) return false; // the cheap test first
@@ -61,9 +64,11 @@ export function lands(node, piece, n = 0) {
     const top = n ? CONE.tall - CONE.sit + (n - 1) * CONE.nest : 0, p = back(q, [-dx, top - y, -dz]), deep = p[1] + CONE.tall / 2; // the top of the pole (or of the cone on it) as the cone sees it: deep = how far it is inside
     const ahead = back(q, v.map(c => c / IN * 0.02)); return deep > -0.6 && deep < 9 && Math.hypot(p[0], p[2]) < FREE - Math.max(0, deep) * 0.15 && Math.hypot(p[0] - ahead[0], p[2] - ahead[2]) < FREE;
   }
-  const quiet = Math.hypot(...v) < 0.5 && Math.hypot(...arr(piece.body.angvel())) < 4;
-  if (node.kind === 'cube') return !cone && quiet && Math.abs(dx) < node.half[0] && Math.abs(dz) < node.half[1] && y > 3 && y < CUBE.size * (n ? n + 0.75 : 0.75);
-  return quiet && Math.abs(dx) < node.half[0] && Math.abs(dz) < node.half[1] && y < 11 + (n ? CUBE.size * n : 0); // hybrid: any way up. The middle of the piece counts, a guess for "fully inside"
+  // slow, and it touches what is below it (not the top of a bounce). On or between other pieces it can lie anyhow, then it has to be still for 0.1 s (air() counts the steps)
+  const fast = Math.hypot(...v), swing = Math.hypot(...arr(piece.body.angvel())), still = piece.calm > 24; if (!still && (fast > 0.4 || swing > 3)) return false;
+  if (Math.abs(dx) > node.half[0] || Math.abs(dz) > node.half[1] || (node.kind === 'cube' && cone)) return false; // the middle of the piece counts: a guess for "supported" and "fully inside"
+  if (still) return y > 1 && y < (n + 1) * CONE.tall; const q = piece.body.rotation(), high = reach(piece.kind, q), up = rot(q, [0, 1, 0])[1];
+  return y > 1 && y < high + 0.4 && (cone ? up > 0.97 || Math.abs(up + 0.25) < 0.1 : high < CUBE.size / 2 + 0.35); // it stands or lies (then the tip is 14 degrees down), not on an edge
 }
 
 /** Where it lies in the node: { p: [m], q }. n: how many pieces are below it. A piece that is already there stays as it lies, from anywhere else it comes the normal way up. */
