@@ -1,7 +1,9 @@
 // Cargo, hatch panels, arm, scoring and match clock on top of the driving physics. No graphics here.
 import { IN, HALF_L, HALF_W } from './field.js';
-import { DT } from './drive.js';
+import { DT, ROBOT } from './drive.js';
 import { tool, allowed } from './rig.js';
+import { HAB, length, level, place, spot } from './climb.js';
+import { clash } from './room.js';
 
 const D = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), G = 9.81;
 const rot = (q, [a, b, c]) => { const { x, y, z, w } = q, tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a); return [a + w * tx + y * tz - z * ty, b + w * ty + z * tx - x * tz, c + w * tz + x * ty - y * tx]; };
@@ -102,6 +104,8 @@ export class Field {
     if (more > 0 && this.t > 0) { g.count++; g.points += more; g.cycle = g.lastScore === null ? null : this.t - g.lastScore; g.lastScore = this.t; g.say('+' + more); }
   }
   get left() { return Math.max(0, MATCH - this.clock); }
+  /** Points of an alliance for its robots on the HAB. They count from the end game on, or at any time in practice. */
+  hab(side) { return this.robots.reduce((n, g) => n + (g.side === side ? g.hab : 0), 0); }
 
   /** One step of everything. */
   step() {
@@ -109,7 +113,7 @@ export class Field {
     if (this.match && this.left === 0 && !this.over) { this.over = true; for (const g of all) { g.intake(false); g.say('Match over'); } }
     this.wake(); for (const g of all) g.before(); this.pieces();
     for (const g of all) g.sim.push(); this.world.step(); for (const g of all) g.sim.after(); this.t += DT; if (this.running && !this.over) this.clock += DT;
-    for (const g of live) g.grab(); this.refill(live); for (const g of live) g.ask();
+    for (const g of live) g.grab(); this.refill(live); for (const g of live) g.ask(); if (!this.remote) for (const g of all) g.rank();
   }
   /** A pile of cargo starts to roll when a robot is about to touch it. Not earlier: one ball rolls to the loading station and blocks it. */
   wake() {
@@ -152,20 +156,22 @@ export class Field {
   /** Takes a robot out of the match. What it holds falls to the ground. */
   remove(g) {
     this.robots = this.robots.filter(o => o !== g); if (g.held) { const p = g.sim.body.translation(); this.put(g.held, 'field', [p.x, p.y + 0.4, p.z]); g.held = null; }
-    this.world.removeRigidBody(g.sim.body);
+    this.world.removeRigidBody(g.sim.body); if (g.fork) this.world.removeRigidBody(g.fork);
   }
 }
 
 /** One robot in a match: arm, what it holds, and what its driver asks for. Alone it makes its own field. puppet: another player drives it, and the server says how. */
 export class Game {
   constructor(sim, side = 'blue', shared = null, id = 0) {
-    this.sim = sim; this.side = side; this.R = sim.R; this.id = id; this.puppet = false; this.f = shared ?? new Field(sim.R, sim.world); this.pose = 'stow'; this.autoAim = true; this.align = null; this.pilot = null; this.start = { ship: { blue: 'cargo', red: 'cargo' }, hold: 'cargo' };
+    this.sim = sim; this.side = side; this.R = sim.R; this.id = id; this.puppet = false; this.f = shared ?? new Field(sim.R, sim.world); this.pose = 'stow'; this.autoAim = true; this.align = null; this.pilot = null; this.up = 0; this.hab = 0; this.start = { ship: { blue: 'cargo', red: 'cargo' }, hold: 'cargo' };
     this.use(); this.fresh();
     const R = this.R; this.tool = sim.world.createCollider(R.ColliderDesc.cuboid(7 * IN, 3 * IN, 6.5 * IN).setDensity(0).setFriction(0.1).setRestitution(0).setCollisionGroups(0x00040001), sim.body);
     this.f.robots.push(this); if (!shared) this.newField();
   }
   /** Takes the arm and the poses of the robot that the drive simulation has now. */
-  use() { const s = this.spec = this.sim.robot; this.poses = s.poses; this.rig = s.rig ?? null; this.flip = 0; this.pose = 'stow'; this.j = {}; for (const k in s.joints) this.j[k] = { at: 0, v: 0, to: 0 }; if (s.only) this.hatch = s.only === 'panel'; }
+  use() { const s = this.spec = this.sim.robot; this.poses = s.poses; this.rig = s.rig ?? null; this.flip = 0; this.pose = 'stow'; this.j = {}; for (const k in s.joints) this.j[k] = { at: 0, v: 0, to: 0 }; if (s.only) this.hatch = s.only === 'panel'; this.setUp(0);
+    if (this.fork) this.f.world.removeRigidBody(this.fork); this.fork = null; const d = s.climb?.deck; if (!d) return; // the forks of the Elevator Operator carry the bumpers of a partner. Wheels do not feel them
+    const R = this.R, w = this.f.world; this.fork = w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased()); w.createCollider(R.ColliderDesc.cuboid((d.x[1] - d.x[0]) / 2 * IN, 0.5 * IN, d.half * IN).setFriction(1).setFrictionCombineRule(R.CoefficientCombineRule.Max).setCollisionGroups(0x00100008), this.fork); this.fork.setEnabled(false); }
   /** Does the intake take cargo at the loading station? Some robots cannot take it from the floor. */
   get feeds() { return !!this.poses.load && (!!this.feed || !this.poses.floor || !!this.rig && this.rig.tools.floor.piece !== 'cargo'); }
   get me() { return this.sim.body.translation(); }
@@ -173,7 +179,7 @@ export class Game {
   put(...a) { this.f.put(...a); } free(list) { return this.f.free(list); } hang(...a) { this.f.hang(...a); } store(...a) { this.f.store(...a); } hangPin(p) { this.f.hangPin(p); } tally() { this.f.tally(this); } step() { this.f.step(); }
   newField(match = false) { this.f.ship = { ...this.start.ship }; this.f.newField(match); }
   /** Forgets the last match. */
-  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = this.caught = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; }
+  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = this.caught = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; this.setUp(0); this.dir = 0; this.want = this.spent = this.sink = this.out = false; this.way = null; this.hab = 0; }
   /** Starts with one game piece and the arm down. */
   load() { this.take(this.free((this.spec.only ?? this.start.hold) === 'panel' ? this.panels : this.balls)); this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = this.caught = null; }
   take(b) { this.put(b, 'held', [0, -5, 0]); b.owner = this; b.by = null; b.bay = null; this.held = b; this.caught = { t: this.t }; }
@@ -187,6 +193,7 @@ export class Game {
   }
   /** Goals of lift and arm. A robot that scores to both sides mirrors the pose. */
   goals() {
+    if (this.rig && this.climbs) { const to = this.spec.climb.steps[0].to; for (const k in this.j) if (k !== this.rig.turret) this.j[k].to = to[k] ?? this.poses.stow.ways[0].to[k] ?? 0; return; }
     if (this.rig) { // a ported robot: one of the ways of the pose. It hands a piece over, or carries it, in a pose of its own
       const all = this.poses, own = this.t < this.busy ? all.feed : this.pose === 'stow' && this.held ? all[this.held.kind === 'panel' ? 'hcarry' : 'carry'] : null, w = (own ?? all[this.pose]).ways, to = (w[this.flip] ?? w[0]).to;
       for (const k in this.j) if (k !== this.rig.turret) this.j[k].to = to[k] ?? 0; return;
@@ -229,7 +236,7 @@ export class Game {
   // --- auto align: while the driver holds the button, the robot drives itself in front of a goal and stops when it can score
   /** side: 'left' or 'right' hatch, seen by someone who looks at the rocket. null: off. */
   setAlign(side) {
-    if (side === this.align) return; this.align = side; this.pilot = null; if (!side || this.over) return;
+    if (this.climbs) side = null; if (side === this.align) return; this.align = side; this.pilot = null; if (!side || this.over) return;
     if (!this.poses[this.pose].aim && !(this.pose === 'floor' && !this.poses.load && !this.held)) { // no height chosen yet: the lowest place of the closest goal
       const names = !this.held ? [!this.hatch && (this.feeds || !this.poses.hload) ? 'load' : 'hload'] : this.held.kind === 'panel' ? ['h1', 'hship'] : ['r1', 'ship'], best = names.filter(n => this.poses[n]).map(n => [n, this.closest(this.open(n), 5)]).filter(v => v[1]).sort((a, b) => a[1].far - b[1].far)[0];
       if (best) this.setPose(best[0]);
@@ -260,23 +267,23 @@ export class Game {
     if (Math.abs(ahead) > 2.5) cmd.face = h + left * s * Math.atan(clamp(off, -14, 14) / 12) * Math.min(1, Math.abs(ahead) / 14); cmd.x = s * clamp(pace(Math.abs(ahead), 1.8, 0.075), 0.16, 2.2) / top; stuck(true);
   }
   /** One step of auto align. h: heading that points the tool at the goal. */
-  steer(d, h, forward) {
+  steer(d, h, forward, throws = 0) { // throws: how far from the goal it can score, for robots that throw from a distance
     const { sim, pilot: a } = this, { cmd } = sim, n = a.goal.n, IN1 = 1 / IN, out = -dot(d, n) * IN1, side = [n[2], -n[0]], lat = (d[0] * side[0] + d[2] * side[1]) * IN1, wrap = v => Math.atan2(Math.sin(v), Math.cos(v)), e = wrap(h - sim.heading), top = sim.top * cmd.limit, calm = !this.arriving && this.t >= this.busy;
     cmd.turn = 0; cmd.robot = false; cmd.slow = false; cmd.face = h;
-    const cargo = a.goal.kind || this.pose === 'floor', creep = this.pose === 'floor' ? 0.5 : sim.tank ? clamp(pace(out - 27, 2, 0.1), 0.45, 2.2) : clamp(pace(out - 27, 3.5, 0.14), 0.5, 3);
+    const cargo = a.goal.kind || this.pose === 'floor', creep = this.pose === 'floor' ? 0.5 : sim.tank ? clamp(pace(out - Math.max(27, throws + 4), 2, 0.1), 0.45, 2.2) : clamp(pace(out - 27, 3.5, 0.14), 0.5, 3);
     if (a.near && this.held && this.fires(true)) a.stop ??= out; else if (a.stop !== null && !(this.held && out < a.stop)) a.stop = null; const done = a.stop !== null && (out < a.stop - (cargo ? 1.5 : 0.7) || (a.wait = (a.wait ?? 0) + DT) > 0.2); a.done = done; if (a.stop === null) a.wait = 0;
     // it pushes against something and does not get there: back off and try again
-    a.still = a.near && !done && calm && sim.speed < 0.05 && this.pose !== 'floor' && this.pose !== 'load' ? (a.still ?? 0) + DT : 0; if (a.still > 0.7) a.near = false, a.back = true; if (out > (sim.tank ? 58 : 44)) a.back = false;
-    const stand = sim.tank ? 56 + 10 * Math.min(3, a.tries ?? 0) : 50, me = [a.goal.at[0] - d[0] * IN1, a.goal.at[2] - d[2] * IN1], point = [a.goal.at[0] + n[0] * stand, a.goal.at[2] + n[2] * stand], mid = Math.sign(a.goal.at[0]) * 96; // where it lines up
+    a.still = a.near && !done && calm && sim.speed < 0.05 && this.pose !== 'floor' && this.pose !== 'load' ? (a.still ?? 0) + DT : 0; if (a.still > 0.7 || throws && a.near && !done && a.stop === null && out < throws - 6) a.near = false, a.back = true; if (out > (sim.tank ? 58 : 44)) a.back = false;
+    const stand = sim.tank ? (throws ? throws + 32 : 56) + 10 * Math.min(3, a.tries ?? 0) : 50, me = [a.goal.at[0] - d[0] * IN1, a.goal.at[2] - d[2] * IN1], point = [a.goal.at[0] + n[0] * stand, a.goal.at[2] + n[2] * stand], mid = Math.sign(a.goal.at[0]) * 96; // where it lines up
     const around = typeof a.goal.level === 'number' && !a.near && (me[0] - mid) * (point[0] - mid) < 0 && Math.abs(me[1]) > 80 && Math.abs(me[1]) < 158; if (around) point[0] = mid + Math.sign(point[0] - mid) * 16, point[1] = Math.sign(point[1]) * 82; // first past the front of the rocket
     if (sim.tank) {
       const to = [point[0] - me[0], point[1] - me[1]], far = Math.hypot(...to), lined = Math.abs(lat) < Math.max(0.8, (out - 34) * 0.21);
-      if (a.near ? !calm && out < 44 || Math.abs(lat) > 7 || out < 33 && Math.abs(lat) > 2.8 : calm && lined && !a.back && !around && out > 38 && Math.abs(e) < 0.5) { if (a.near) a.tries = (a.tries ?? 0) + 1; a.near = !a.near; }
+      if (a.near ? !calm && out < Math.max(44, throws + 14) || Math.abs(lat) > 7 || out < Math.max(33, throws + 2) && Math.abs(lat) > 2.8 : calm && lined && !a.back && !around && out > 38 && Math.abs(e) < 0.5) { if (a.near) a.tries = (a.tries ?? 0) + 1; a.near = !a.near; }
       // steers to a point 18 in ahead on the line in front of the goal
-      if (a.near) { const w = out > 30 ? h - Math.atan2(clamp(lat, -14, 14), out > 80 ? 40 : 18) : h; cmd.face = w; cmd.x = done || creep * clamp(1.25 - Math.abs(wrap(w - sim.heading)) / 0.4, 0, 1) * forward / top; cmd.z = 0; return; }
+      if (a.near) { const w = out > 30 ? h - Math.atan2(clamp(lat, -14, 14), out > 80 ? 40 : 18) : h; cmd.face = w; cmd.x = done ? 0 : creep * clamp(1.25 - Math.abs(wrap(w - sim.heading)) / 0.4, 0, 1) * forward / top; cmd.z = 0; return; }
       if (!a.kick && sim.speed < 0.04 && Math.abs(sim.body.angvel().y) < 0.08 && (far > 5 || Math.abs(e) > 0.1)) a.idle = (a.idle ?? 0) + DT; else if (!a.kick) a.idle = 0; // cannot turn here, for example on the cable protector: roll a little first
       if (a.idle > 0.5) a.idle = 0, a.kick = 0.45, a.way = -(a.way ?? -1); if (a.kick > 0) { a.kick = Math.max(0, a.kick - DT); cmd.face = null; cmd.x = a.way * 0.35; cmd.z = 0; return; }
-      if (far < 5 || lined && out > 44 && !around) { cmd.x = cmd.z = 0; return; } // turns on the spot
+      if (far < 5) a.back = false; if (far < 5 || lined && out > 44 && !around) { cmd.x = cmd.z = 0; return; } // turns on the spot
       let w = Math.atan2(-to[1], to[0]), s = 1; if (Math.abs(wrap(w - sim.heading)) > Math.PI / 2) w += Math.PI, s = -1; const off = Math.abs(wrap(w - sim.heading)); cmd.face = w; cmd.z = 0; cmd.x = s * clamp(1.25 - off / 0.8, 0, 1) * Math.min(1, clamp(pace(far, 2.5, 0.12), 0.45, 3.4) / top); return;
     }
     if (around) { const to = [point[0] - me[0], point[1] - me[1]], far = Math.hypot(...to), v = Math.min(3.8, far * 0.14 + 0.9) / top; cmd.x = to[0] / far * v; cmd.z = to[1] / far * v; return; }
@@ -304,7 +311,7 @@ export class Game {
 
   // --- driver
   intake(on) {
-    if (on === this.sucking) return; this.sucking = on; if (on) this.parked = false;
+    if (this.climbs) on = false; if (on === this.sucking) return; this.sucking = on; if (on) this.parked = false;
     if (on && !this.held) this.setPose(this.hatch ? !this.spec.disc || this.station() ? 'hload' : 'floor' : this.feeds ? 'load' : 'floor');
     else if (!on && !this.held && (this.pose === 'floor' || this.feeds && this.pose === 'load' || this.hatch && this.pose === 'hload' && !this.station())) this.setPose('stow'); else if (!on && this.pose === 'floor') this.setPose('stow');
   }
@@ -318,11 +325,11 @@ export class Game {
   /** What a height button does: the same one again puts the arm down. */
   toggle(name) { return this.pose === name || this.held?.kind === 'panel' && this.pose === TWIN[name] ? 'stow' : name; }
   /** A button for a height, for the station or to stow. A stowed arm stays down until the robot leaves the station. */
-  choose(name) { this.parked = name === 'stow'; this.setPose(name); }
+  choose(name) { if (this.climbs) return; this.parked = name === 'stow'; this.setPose(name); }
   /** Is the own loading station with its panels close? */
   station() { return !!this.closest(this.pins.filter(p => p.side === this.side), 4); }
   shoot() {
-    if (this.over) return; if (!this.held) return this.say('Nothing to score');
+    if (this.over || this.climbs) return; if (!this.held) return this.say('Nothing to score');
     if (this.held.kind === 'panel') return this.place(); if (!this.poses[this.pose].out || this.pose === 'load' || this.pose === 'floor' && this.spec.mouth) return this.say('Pick a height first'); if (this.t < this.busy) return;
     const { p, v } = this.launch(); const b = this.held; b.by = this; this.put(b, 'field', p, v); this.held = null; this.gone = this.t; this.back = this.t + 0.4;
   }
@@ -343,8 +350,10 @@ export class Game {
 
   /** Aim, auto align and arm, before the world moves. */
   before() {
-    const { sim } = this; if (this.puppet) return this.move();
+    const { sim } = this; if (this.puppet) { if (this.up) this.rise(); return this.move(); }
     if (this.over) sim.drive({ x: 0, z: 0, turn: 0 });
+    if (this.up) { this.seen = this.aimed = this.pilot = null; sim.cmd.face = sim.cmd.nudge = null; this.rise(); this.goals(); return this.move(); }
+    if (this.climbs && !this.over) return this.line();
     if (this.next && this.t >= this.busy) { const n = this.next; this.next = null; this.setPose(n); } else if (this.back && this.t >= Math.max(this.back, this.busy)) this.setPose('stow');
     if (this.hatch) { const near = this.station(); if (!near) this.parked = false; else if (!this.parked && !this.held && !this.over && !this.next && !this.back && (this.pose === 'stow' || this.pose === 'floor')) this.setPose('hload'); }
     const me = sim.body.translation();
@@ -362,10 +371,59 @@ export class Game {
         const now = need[this.flip] ?? need[0]; if (now.e < best.e + 0.35) best = now; if (this.rig && this.pilot) best = need[this.pilot.side ??= need.indexOf(best)]; this.flip = spec.turret ? 0 : need.indexOf(best); if (spec.turret) best = need.reduce((x, y) => y.e < x.e ? y : x); }
       const w = this.rig && !spec.turret && p.ways[this.flip]; if (w?.side) { const a = best.h + best.f * D; aim.d = [aim.d[0] - Math.sin(a) * w.side * IN, 0, aim.d[2] - Math.cos(a) * w.side * IN]; } // the tool is not in the middle of the robot
       if (this.pilot && sim.tank && Math.abs(Math.cos(best.f * D)) < 0.5) this.beside(aim.d, best.h, w.stand);
-      else if (this.pilot) this.steer(aim.d, best.h, Math.sign(Math.cos(best.f * D)) || 1);
+      else if (this.pilot) this.steer(aim.d, best.h, Math.sign(Math.cos(best.f * D)) || 1, this.held?.kind === 'cargo' && w?.stand > 36 ? w.stand : 0);
       else if (this.autoAim) { sim.cmd.face = best.h; if (!sim.tank) { const a = [n[2], -n[0]], off = aim.d[0] * a[0] + aim.d[2] * a[1], v = clamp(off * 6, -1.5, 1.5); sim.cmd.nudge = [a[0] * v, a[1] * v]; } } // the whole robot turns to the goal without the button. A swerve also moves in front of it
     }
     this.goals(); const up = spec.slowUp; sim.cmd.limit = up ? 1 - (1 - up[2]) * clamp((this.j.lift.at - up[0]) / (up[1] - up[0]), 0, 1) : 1; this.move();
+  }
+
+  // --- the climb. up: seconds along the path in climb.js, 0 = the robot drives. dir: 1 = on, -1 = back, 0 = it waits
+  /** The climb is on, or the robot lines up for it. */
+  get climbs() { return this.up > 0 || !!this.want && !this.spent; }
+  /** The driver holds the button for the climb. back: does not hold it, and steers. Then the robot goes back down. */
+  setClimb(on, back = false) {
+    this.sink = !on && back; if (!on) { this.want = this.spent = false; this.way = null; return; } if (this.want || this.over) return; this.want = true; if (this.up) return;
+    const c = this.spec.climb, no = text => { this.spent = true; this.say(text); }, p = this.sim.body.translation(), at = { x: p.x / IN, y: p.y / IN, z: p.z / IN };
+    if (!c) return no('This robot has no climber. Park on the HAB'); if (level(at, this.side) >= c.level) return no(`Already on level ${c.level}`); if (this.sim.tank && c.face % 180) return no('This climb needs swerve drive');
+    const g = spot(c, this.side, at.z); if (Math.hypot(at.x - g.at[0], at.z - g.at[2]) > 170) return no('Drive to your HAB first'); this.setPose('stow');
+  }
+  /** Drives in front of the platform by itself. Then the climb starts. */
+  line() {
+    const { sim, me } = this, c = this.spec.climb, goal = spot(c, this.side, me.z / IN), [nx, , nz] = goal.n, d = [goal.at[0] * IN - me.x, 0, goal.at[2] * IN - me.z], h = Math.atan2(nz, -nx) - c.face * D; if (this.pose !== 'stow' && !this.next) this.setPose('stow'); if (this.next && this.t >= this.busy) { const n = this.next; this.next = null; this.setPose(n); }
+    this.seen = this.aimed = null; sim.cmd.nudge = null; sim.cmd.limit = 1; this.goals(); this.pilot = this.way ??= { near: false, stop: null }; this.pilot.goal = goal; this.steer(d, h, Math.sign(Math.cos(c.face * D)) || 1); this.pilot = null; this.move();
+    const out = -(d[0] * nx + d[2] * nz) / IN, e = Math.abs(Math.atan2(Math.sin(h - sim.heading), Math.cos(h - sim.heading))); if (out < c.edge + 0.6 && Math.abs(d[2]) < 2.5 * IN && e < 0.08 && !this.arriving && this.t >= this.busy) this.setUp(0.001);
+  }
+  /** From driving to climbing and back. */
+  setUp(v) {
+    const was = this.up; this.up = v; if (v > 0 === was > 0) return; const b = this.sim.body, R = this.R; this.sim.rail = v > 0; this.sim.held = null; b.setBodyType(v > 0 ? R.RigidBodyType.KinematicPositionBased : R.RigidBodyType.Dynamic, true); if (v > 0) return;
+    this.joints = null; this.dir = 0; b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); this.fork?.setEnabled(false);
+  }
+  /** One step along the path of the climb. */
+  rise() {
+    const { sim } = this, c = this.spec.climb, b = sim.body, end = length(c), p = b.translation(), stop = c.hold ? c.steps[c.hold].t : end; if (!this.puppet) this.dir = this.over ? 0 : this.want && !this.spent ? 1 : this.sink ? -1 : 0;
+    let t = clamp(this.up + this.dir * DT, 0, end); if (c.hold && this.dir > 0 && this.up < stop && t >= stop) { t = stop; this.spent = true; this.say('On level 3. To lift a partner: it drives on the forks, then climb again'); }
+    let to = place(c, this.side, p.z / IN, t); const size = this.spec.size, far = o => (o.me.x / IN - to.x) ** 2 + (o.me.z / IN - to.z) ** 2, was = o => (o.me.x - p.x) ** 2 / IN ** 2 + (o.me.z - p.z) ** 2 / IN ** 2;
+    if (this.dir && t < stop && !this.puppet && this.f.robots.some(o => o !== this && Math.abs(o.me.y / IN - to.y) < 6 && far(o) < was(o) - 1e-5 && clash(to, size, { x: o.me.x / IN, z: o.me.z / IN, heading: o.sim.heading }, o.spec.size))) { t = this.up; this.dir = 0; to = place(c, this.side, p.z / IN, t); if (!(this.t < this.warned)) { this.warned = this.t + 2; this.say('Another robot is in the way'); } }
+    if (t <= 0) return this.setUp(0); if (t >= end && !c.hang) { this.setUp(0); this.spent = true; this.say(`On level ${c.level}`); return; } if (t >= end && this.up < end) this.say(c.hold ? 'Partner is up' : `Hangs on level ${c.level}`); this.up = t; this.joints = to.to;
+    // the body goes to its place on the path. It never jumps, also when the network corrects it
+    const most = 1.3 * DT, go = [to.x * IN - p.x, to.y * IN - p.y, to.z * IN - p.z].map(v => clamp(v, -most, most)), a = to.heading / 2, s = Math.sin(to.tilt / 2), n = Math.cos(to.tilt / 2), lean = -to.k * s, yaw = [Math.sin(a), Math.cos(a)], want = [-lean * yaw[0] * 0, 0, 0, 0];
+    // first the heading, then nose up about the axis across the way up: way x up = (0, 0, k)
+    want[0] = -to.k * s * yaw[0]; want[1] = n * yaw[0]; want[2] = to.k * s * yaw[1]; want[3] = n * yaw[1]; const q = b.rotation(), sign = q.x * want[0] + q.y * want[1] + q.z * want[2] + q.w * want[3] < 0 ? -1 : 1, mix = [q.x, q.y, q.z, q.w].map((v, i) => v + (want[i] * sign - v) * 0.06), l = Math.hypot(...mix);
+    b.setNextKinematicTranslation({ x: p.x + go[0], y: p.y + go[1], z: p.z + go[2] }); b.setNextKinematicRotation({ x: mix[0] / l, y: mix[1] / l, z: mix[2] / l, w: mix[3] / l });
+    if (this.fork) { const on = t >= stop - 0.05, k = c.deck, at = rot(q, [(k.x[0] + k.x[1]) / 2 * IN, (k.y - this.joints[k.joint]) * IN - 0.5 * IN, 0]), w = { x: p.x + at[0], y: p.y + at[1], z: p.z + at[2] }; if (on !== this.fork.isEnabled()) { this.fork.setEnabled(on); this.fork.setTranslation(w, true); } if (on) { this.fork.setNextKinematicTranslation(w); this.fork.setNextKinematicRotation(q); if (t > stop + 0.01) this.carry(w); } }
+  }
+  /** The forks reach under the frame of a partner and hold it: it goes up with them and does not slide. w: middle of the forks. */
+  carry(w) {
+    const top = w.y + (0.5 - ROBOT.low) * IN, d = this.spec.climb.deck, half = (d.x[1] - d.x[0]) / 2; for (const o of this.f.robots) {
+      const p = o.me, b = o.sim.body; if (o === this || o.up || Math.abs(p.x - w.x) > half * IN || Math.abs(p.z - w.z) > 9 * IN || p.y - top > 0.15 * IN || top - p.y > 3 * IN || !o.sim.upright) continue;
+      const q = b.rotation(), up = rot(q, [0, 1, 0]), v = b.linvel(), a = b.angvel(); b.setLinvel({ x: v.x * 0.8, y: clamp((top - p.y) / DT / 4, -0.4, 0.4) + G * DT, z: v.z * 0.8 }, true); b.setAngvel({ x: -up[2] * 6, y: a.y * 0.8, z: up[0] * 6 }, true);
+    }
+  }
+  /** The level that the robot has now, and its points. A robot has to leave its HAB once in a match (manual 5.3). */
+  rank() {
+    const c = this.spec.climb, p = this.me, at = { x: p.x / IN, y: p.y / IN, z: p.z / IN }, d = HALF_L + (this.side === 'blue' ? at.x : -at.x); if (d > 112) this.out = true;
+    this.level = this.up ? c.hang && this.up >= (c.hold ? c.steps[c.hold - 1].t : length(c) - 0.05) ? c.level : 1 : this.sim.upright ? level(at, this.side) : 0;
+    this.hab = (this.match ? this.out && this.left <= 30 : this.out || this.level > 1) ? HAB[this.level] : 0;
   }
   /** The joints go to their goals. */
   move() {
@@ -374,6 +432,7 @@ export class Game {
       const j = this.j[k], [most, acc, lo, hi] = spec.joints[k], e = clamp(goal ? goal[k] : j.to, lo, hi) - j.at, want = Math.sign(e) * Math.min(most, Math.sqrt(2 * acc * 0.8 * Math.abs(e)));
       j.v += clamp(want - j.v, -acc * DT, acc * DT); const move = j.v * DT; if (Math.abs(e) < 0.02 && Math.abs(j.v) < 2 * acc * DT) j.at += e, j.v = 0; else j.at += move;
     }
+    if (this.up && this.joints) for (const k in this.j) if (k in this.joints) Object.assign(this.j[k], { at: this.joints[k], to: this.joints[k], v: 0 });
     // the box that keeps the arm and what it holds out of the field
     if (this.rig) {
       const r = this.now = this.reach(), plate = this.held ? this.held.kind === 'panel' : this.pose === 'hload', on = !!p.aim && (!!this.held || plate); if (this.tool.isEnabled() !== on) this.tool.setEnabled(on); if (!on) return;

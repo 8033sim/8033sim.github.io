@@ -103,6 +103,7 @@ export class DriveSim {
   step() { this.push(); this.world.step(); this.after(); }
   /** Motors, wheels and grip for one step. The world moves after all robots have pushed. */
   push() {
+    if (this.rail) { this.before = [0, 0]; for (const m of this.modules) m.spin = 0; return; } // in the climb: the robot does not stand on its wheels
     const { body, cmd, set: s, radius: R } = this, q = body.rotation(), pos = body.translation(), lin = body.linvel(), ang = body.angvel(), com = body.worldCom();
     const heading = this.heading, motor = this.motor(), scale = (cmd.slow ? s.slow / 100 : 1) * cmd.limit, before = this.before = [lin.x, lin.z];
     // --- what the driver wants, in robot axes: forward, right (m/s), turn to the left (rad/s)

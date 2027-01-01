@@ -6,9 +6,9 @@ const D = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), dot =
 /** Turns v by a degrees about the axis n (length 1). */
 const spin = (v, n, a) => { const c = Math.cos(a * D), s = Math.sin(a * D), k = dot(n, v) * (1 - c), x = cross(n, v); return v.map((q, i) => q * c + x[i] * s + n[i] * k); };
 
-/** The value of every joint. at: values of the driven joints by name. The others follow them. */
+/** The value of every joint. at: values of the driven joints by name. The others follow them. Joints that only work in the climb rest. */
 export function values(rig, at) {
-  const v = { ...at }; for (const f of rig.follow) { let s = f.plus; for (const k in f.of) s += f.of[k] * v[k]; v[f.name] = clamp(s, f.range[0], f.range[1]); } return v;
+  const v = { ...rig.rest, ...at }; for (const f of rig.follow) { if (f.name in at) continue; let s = f.plus; for (const k in f.of) s += f.of[k] * v[k]; v[f.name] = clamp(s, f.range[0], f.range[1]); } return v;
 }
 /** Where a point p of a block is, and where a direction d points. */
 export function carry(rig, body, v, p, d) {

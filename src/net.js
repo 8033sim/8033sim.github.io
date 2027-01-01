@@ -11,17 +11,17 @@ const OWN = ['feed', 'carry', 'hcarry'], POSES = new Set(ROBOTS.flatMap(r => Obj
 const n4 = v => Math.round(v * 1e4), n3 = v => Math.round(v * 1e3), n1 = v => Math.round(v * 10), num = (v, a, b, or) => Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : or;
 
 // --- the driver: [tick, x, z, turn, flags, ...what was pressed]
-export const FLAG = { intake: 1, slow: 2, robot: 4, gear: 8, auto: 16, left: 32, right: 64, hatch: 128, feed: 256 };
-export const packInput = (tick, i, pressed) => [tick, n3(i.x), n3(i.z), n3(i.turn), (i.intake && 1) | (i.slow && 2) | (i.robot && 4) | (i.gear && 8) | (i.auto && 16) | (i.align === 'left' && 32) | (i.align === 'right' && 64) | (i.hatch && 128) | (i.feed && 256), ...pressed];
+export const FLAG = { intake: 1, slow: 2, robot: 4, gear: 8, auto: 16, left: 32, right: 64, hatch: 128, feed: 256, climb: 512 };
+export const packInput = (tick, i, pressed) => [tick, n3(i.x), n3(i.z), n3(i.turn), (i.intake && 1) | (i.slow && 2) | (i.robot && 4) | (i.gear && 8) | (i.auto && 16) | (i.align === 'left' && 32) | (i.align === 'right' && 64) | (i.hatch && 128) | (i.feed && 256) | (i.climb && 512), ...pressed];
 /** Checks what came over the network. Gives null if it is not an input. */
 export function cleanInput(a) {
   if (!Array.isArray(a) || a.length < 5 || a.length > 13 || !a.slice(0, 5).every(Number.isInteger)) return null;
   let [t, x, z, w, f, ...e] = a; x = num(x, -1000, 1000, 0); z = num(z, -1000, 1000, 0); const n = Math.hypot(x, z); if (n > 1000) x = Math.round(x / n * 1000), z = Math.round(z / n * 1000);
-  return [t, x, z, num(w, -1000, 1000, 0), f & 511, ...e.filter(p => p === '!' || POSES.has(p))];
+  return [t, x, z, num(w, -1000, 1000, 0), f & 1023, ...e.filter(p => p === '!' || POSES.has(p))];
 }
 /** Gives one robot its input for the next tick. The same code runs on the server and in the browser. */
 export function steer(g, [, x, z, turn, f, ...pressed]) {
-  if (!g.over) g.setMode(!!(f & 128), !!(f & 256)); if (!g.over) for (const p of pressed) p === '!' ? g.shoot() : g.choose(p);
+  if (!g.over) { g.setMode(!!(f & 128), !!(f & 256)); g.setClimb(!!(f & 512), Math.hypot(x, z) > 500 || Math.abs(turn) > 500); } if (!g.over) for (const p of pressed) p === '!' ? g.shoot() : g.choose(p);
   g.autoAim = !!(f & 16); g.sim.gear = !!(f & 8); if (!g.over) { g.intake(!!(f & 1)); g.setAlign(f & 32 ? 'left' : f & 64 ? 'right' : null); }
   g.sim.drive({ x: x / 1000, z: z / 1000, turn: turn / 1000, slow: !!(f & 2), robot: !!(f & 4) });
 }
@@ -31,11 +31,11 @@ export const REST = [0, 0, 0, 0, 8 + 16];
 export function packRobot(g) {
   const b = g.sim.body, p = b.translation(), q = b.rotation(), v = b.linvel(), w = b.angvel(), c = g.sim.cmd, h = g.sim.held;
   return [g.id, n4(p.x), n4(p.y), n4(p.z), n4(q.x), n4(q.y), n4(q.z), n4(q.w), n3(v.x), n3(v.y), n3(v.z), n3(w.x), n3(w.y), n3(w.z), h === null ? null : n4(h), g.pose, (g.flip & 1) | (g.flip >> 1 & 3) << 5 | (g.sim.gear && 2) | (g.sucking && 4) | (c.robot && 8) | (c.slow && 16),
-    n3(c.x), n3(c.z), n3(c.turn), c.face === null ? null : n4(c.face), c.nudge ? n3(c.nudge[0]) : 0, c.nudge ? n3(c.nudge[1]) : 0, n3(c.limit), g.count, g.points, ...Object.values(g.j).map(j => n1(j.to)), ...Object.values(g.j).map(j => n1(j.at))]; // each robot has its own number of joints
+    n3(c.x), n3(c.z), n3(c.turn), c.face === null ? null : n4(c.face), c.nudge ? n3(c.nudge[0]) : 0, c.nudge ? n3(c.nudge[1]) : 0, n3(c.limit), g.count, g.points, n3(g.up), g.dir, g.hab, ...Object.values(g.j).map(j => n1(j.to)), ...Object.values(g.j).map(j => n1(j.at))]; // each robot has its own number of joints
 }
 export function readRobot(a) {
-  const f = a[16], d = v => v / 1e4, m = v => v / 1e3, joints = a.slice(26).map(v => v / 10), n = joints.length / 2;
-  return { id: a[0], p: a.slice(1, 4).map(d), q: a.slice(4, 8).map(d), v: a.slice(8, 11).map(m), w: a.slice(11, 14).map(m), held: a[14] === null ? null : d(a[14]), pose: a[15], flip: (f & 1) | (f >> 5 & 3) << 1, gear: !!(f & 2), sucking: !!(f & 4), cmd: { robot: !!(f & 8), slow: !!(f & 16), x: m(a[17]), z: m(a[18]), turn: m(a[19]), face: a[20] === null ? null : d(a[20]), nudge: a[21] || a[22] ? [m(a[21]), m(a[22])] : null, limit: m(a[23]) }, to: joints.slice(0, n), at: joints.slice(n), count: a[24], points: a[25] };
+  const f = a[16], d = v => v / 1e4, m = v => v / 1e3, joints = a.slice(29).map(v => v / 10), n = joints.length / 2;
+  return { id: a[0], p: a.slice(1, 4).map(d), q: a.slice(4, 8).map(d), v: a.slice(8, 11).map(m), w: a.slice(11, 14).map(m), held: a[14] === null ? null : d(a[14]), pose: a[15], flip: (f & 1) | (f >> 5 & 3) << 1, gear: !!(f & 2), sucking: !!(f & 4), cmd: { robot: !!(f & 8), slow: !!(f & 16), x: m(a[17]), z: m(a[18]), turn: m(a[19]), face: a[20] === null ? null : d(a[20]), nudge: a[21] || a[22] ? [m(a[21]), m(a[22])] : null, limit: m(a[23]) }, to: joints.slice(0, n), at: joints.slice(n), count: a[24], points: a[25], up: m(a[26]), dir: a[27], hab: a[28] };
 }
 /** The pieces that changed since the last message. sent: what the players know already. */
 export function packPieces(f, sent, full) {

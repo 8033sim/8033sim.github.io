@@ -44,7 +44,7 @@ export class Mirror {
   }
   record() {
     const { f } = this, n = f.all.length, h = this.hist[this.tick % KEEP] ??= { code: new Int16Array(n), pos: new Float32Array(n * 6), r: {} }; h.tick = this.tick; h.t = f.t; h.r = {};
-    for (const g of f.robots) { const b = g.sim.body; h.r[g.id] = { p: a3(b.translation()), q: a4(b.rotation()), v: a3(b.linvel()), w: a3(b.angvel()), held: g.sim.held, pose: g.pose, flip: g.flip }; }
+    for (const g of f.robots) { const b = g.sim.body; h.r[g.id] = { p: a3(b.translation()), q: a4(b.rotation()), v: a3(b.linvel()), w: a3(b.angvel()), held: g.sim.held, pose: g.pose, flip: g.flip, up: g.up }; }
     f.all.forEach((b, i) => { const c = h.code[i] = f.code(b); if (c === 1) { const p = b.body.translation(), v = b.body.linvel(), o = i * 6; h.pos[o] = p.x; h.pos[o + 1] = p.y; h.pos[o + 2] = p.z; h.pos[o + 3] = v.x; h.pos[o + 4] = v.y; h.pos[o + 5] = v.z; } });
   }
 
@@ -58,13 +58,18 @@ export class Mirror {
     if (typeof msg.m === 'number') this.pace(msg.m);
     const h = this.hist[T % KEEP], ok = h?.tick === T, ahead = (this.tick - T) * TICK;
     for (const s of robots) {
-      const g = f.robots.find(g => g.id === s.id), w = h?.r[s.id]; if (!g) continue; if (g.puppet) this.pose(g, s); if (g === this.me) { g.count = s.count; g.points = s.points; } if (!ok || !w) continue;
-      this.fix(g, s, w, T); if (g !== this.me) continue;
+      const g = f.robots.find(g => g.id === s.id), w = h?.r[s.id]; if (!g) continue; if (g.puppet) this.pose(g, s); if (g === this.me) { g.count = s.count; g.points = s.points; } g.hab = s.hab; if (!ok || !w) continue;
+      this.climb(g, s, w, T); this.fix(g, s, w, T); if (g !== this.me) continue;
       if (s.held !== null && w.held !== null && g.sim.held !== null && Math.abs(wrap(g.sim.held - w.held)) < 1e-6) { const d = wrap(s.held - w.held); if (Math.abs(d) > 0.001) { g.sim.held += d; for (let k = T; k <= this.tick; k++) { const r = this.hist[k % KEEP]?.r[g.id]; if (r && r.held !== null) r.held += d; } } }
       this.poseMiss = s.pose !== w.pose && g.pose === w.pose ? this.poseMiss + 1 : 0; if (this.poseMiss > 3 && g.poses[s.pose]) { this.poseMiss = 0; g.pose = s.pose; g.next = g.back = null; joints(g, s, (j, to) => { j.to = to; }); }
       this.flipMiss = s.flip !== w.flip && g.flip === w.flip ? this.flipMiss + 1 : 0; if (this.flipMiss > 3) { this.flipMiss = 0; g.flip = s.flip; }
     }
     if (ok) f.all.forEach((b, i) => this.piece(b, i, h, T, ahead)); f.score = f.sum();
+  }
+  /** The place on the path of the climb. Small differences are added, a robot that starts or ends its climb gets a moment: the answer may be on its way. */
+  climb(g, s, w, T) {
+    const d = s.up - w.up, on = s.up > 0; if (on === w.up > 0 && Math.abs(d) < 0.5) { g.upMiss = 0; if (Math.abs(d) < 0.002 || !on || !g.up) return; g.up = Math.max(0.001, g.up + d); for (let k = T; k <= this.tick; k++) { const r = this.hist[k % KEEP]; if (r?.tick === k && r.r[g.id]?.up) r.r[g.id].up += d; } return; }
+    if (on === g.up > 0 && Math.abs(s.up - g.up) < 0.5) { g.upMiss = 0; return; } g.upMiss = (g.upMiss ?? 0) + 1; if (g.upMiss < (g === this.me ? 5 : 2)) return; g.upMiss = 0; g.setUp(s.up); if (g === this.me && !on) g.spent = g.want;
   }
   /** Everything as the server says, for the start and after a pause. */
   hard(robots) {
@@ -72,9 +77,9 @@ export class Mirror {
     f.all.forEach((b, i) => { if (this.codes[i] !== f.code(b)) f.setCode(b, this.codes[i]); if (this.codes[i] === 1) this.lay(b, this.where[i], 0); this.miss[i] = 0; });
     for (const r of robots) { const g = f.robots.find(g => g.id === r.id); if (!g) continue; this.place(g, r); this.pose(g, r); if (g === this.me) g.back = g.next = null; } this.off.fill(0); f.score = f.sum(); this.hist = new Array(KEEP);
   }
-  place(g, r) { const b = g.sim.body; b.setTranslation(o3(r.p), true); b.setRotation(o4(unit(r.q)), true); b.setLinvel(o3(r.v), true); b.setAngvel(o3(r.w), true); g.sim.held = null; joints(g, r, (j, to, at) => { j.at = at; j.v = 0; }); g.off = { p: [0, 0, 0], q: [0, 0, 0, 1] }; }
+  place(g, r) { const b = g.sim.body; b.setTranslation(o3(r.p), true); b.setRotation(o4(unit(r.q)), true); b.setLinvel(o3(r.v), true); b.setAngvel(o3(r.w), true); g.sim.held = null; g.setUp(r.up); g.dir = r.dir; g.hab = r.hab; joints(g, r, (j, to, at) => { j.at = at; j.v = 0; }); g.off = { p: [0, 0, 0], q: [0, 0, 0, 1] }; }
   /** What another driver does: his robot goes on doing it until the next message. */
-  pose(g, s) { if (g.poses[s.pose]) g.pose = s.pose; g.flip = s.flip; g.sucking = s.sucking; g.sim.gear = s.gear; Object.assign(g.sim.cmd, s.cmd); g.count = s.count; g.points = s.points; if (g.puppet) g.sim.held = s.held; joints(g, s, (j, to, at) => { j.to = to; j.at += (at - j.at) * 0.12; }); }
+  pose(g, s) { if (g.poses[s.pose]) g.pose = s.pose; g.flip = s.flip; g.sucking = s.sucking; g.sim.gear = s.gear; Object.assign(g.sim.cmd, s.cmd); g.count = s.count; g.points = s.points; g.hab = s.hab; if (g.puppet) { g.sim.held = s.held; g.dir = s.dir; } joints(g, s, (j, to, at) => { j.to = to; j.at += (at - j.at) * 0.12; }); }
   fix(g, s, w, T) {
     const b = g.sim.body, full = minus(s.p, w.p), part = soft(Math.hypot(...full)), dp = full.map(v => v * part), dv = minus(s.v, w.v), dw = minus(s.w, w.w), dq = share(unit(mul(unit(s.q), inv(w.q))), part), far = Math.hypot(...full), turn = 2 * Math.acos(Math.min(1, Math.abs(dq[3]))); this.stats.error += (far - this.stats.error) * 0.05; if (g === this.me) this.stats.worst = Math.max(this.stats.worst, far);
     if (far > 1.2) { this.place(g, s); const o = this.hist; for (let k = T; k <= this.tick; k++) if (o[k % KEEP]) delete o[k % KEEP].r[g.id]; return; }

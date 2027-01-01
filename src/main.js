@@ -11,6 +11,7 @@ import { Mirror } from './mirror.js';
 import { Online, canPlay } from './online.js';
 import { cleanShip } from './net.js';
 import { KEYS, PADS, sheet } from './keys.js';
+import { HAB, length } from './climb.js';
 import { menus } from './menu.js';
 
 const $ = id => document.getElementById(id), KEY = 'deep-space-sim-3', FT = 0.3048;
@@ -49,7 +50,7 @@ async function await0() {
   const check = spot => { const at = fits(spot, view.team, spec.size, ground); return at && mates().some(o => clash(at, spec.size, place(o.spot, o.side), o.size)) ? null : at; }, spot = () => view.spot && check(view.spot) ? view.spot : home(view.station);
   const reset = () => { const p = fits(spot(), view.team, spec.size, ground); sim.reset(p.x * IN, p.z * IN, p.heading, p.y * IN + 0.002); last = now = pose(); };
   const field = () => { game.newField(view.clock); slow = false; reset(); };
-  const pose = () => { const t = sim.body.translation(), r = sim.body.rotation(), j = game.j; return { p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: Object.values(j).map(v => v.at), c: game.panels.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), b: game.balls.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), o: [...others.values()].map(o => { const t = o.game.me, r = o.game.sim.body.rotation(), j = o.game.j; return { o, p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: Object.values(j).map(v => v.at) }; }) }; };
+  const pose = () => { const t = sim.body.translation(), r = sim.body.rotation(), j = game.j; return { p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: Object.values(j).map(v => v.at), x: game.up ? game.joints : null, c: game.panels.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), b: game.balls.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), o: [...others.values()].map(o => { const t = o.game.me, r = o.game.sim.body.rotation(), j = o.game.j; return { o, p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: Object.values(j).map(v => v.at), x: o.game.up ? o.game.joints : null }; }) }; };
   let last = pose(), now = last, bank = 0, before = performance.now(), fps = 60, slowed = 0, slow = false, hatch = false, feed = false, stats = false, noteUntil = 0, heard = null, jump = true;
   const say = t => { $('toast').textContent = t; $('toast').className = 'on'; noteUntil = performance.now() + 1300; };
 
@@ -69,7 +70,7 @@ async function await0() {
   const ON = [['off', 'Off'], ['on', 'On']], yes = v => v ? 'on' : 'off';
   const colors = () => { const c = ['var(--blue)', 'var(--red)']; if (view.team === 'red') c.reverse(); document.body.style.setProperty('--side', c[0]); document.body.style.setProperty('--other', c[1]); };
   /** The pose in the pictures. tools/port.mjs measures ported robots in the same one. */
-  const posed = b => { const r = b.spec, q = r.poses, p = q.r2 ?? q.h2 ?? q.r1 ?? q.h1; if (r.rig) b.set(...Object.keys(r.joints).map(k => p.ways[0].to[k])); else b.set(0, p.lift, p.arm, p.tilt - p.arm, 0, 0); const old = sim.robot, own = { ...sim.set }; sim.setRobot(r); b.setWheels(sim.modules, sim.radius); sim.setRobot(old, own); };
+  const posed = b => { b.climb(null); const r = b.spec, q = r.poses, p = q.r2 ?? q.h2 ?? q.r1 ?? q.h1; if (r.rig) b.set(...Object.keys(r.joints).map(k => p.ways[0].to[k])); else b.set(0, p.lift, p.arm, p.tilt - p.arm, 0, 0); const old = sim.robot, own = { ...sim.set }; sim.setRobot(r); b.setWheels(sim.modules, sim.radius); sim.setRobot(old, own); };
   const still = matchMedia('(prefers-reduced-motion: reduce)'), small = $('thumb');
   /** The robots on the pages turn slowly. */
   const turning = (p, t) => { const l = p === 'title' ? [{ canvas: $('big'), spec, back: '#020e12' }] : p === 'room' ? [{ canvas: net ? small : $('shot'), spec, back: '#0f262c' }] : p === 'robots' ? shown().map(c => ({ canvas: c.firstChild, spec: robotById(c.dataset.id), back: '#07181d', all: inGroup() })) : null; if (l) s.turntable(l, still.matches ? 0 : t * 0.0006, posed); };
@@ -192,7 +193,7 @@ async function await0() {
   const mark = id => {
     marked = robotById(id); const r = marked, v = speed(r), rows = [['cargo', 'r'], ['panels', 'h']].map(([what, k]) => [what, ['low', 'middle', 'high'].filter((_, i) => r.poses[k + (i + 1)])]).filter(([, l]) => l.length), same = r.rig && rows.length === 2 && `${rows[0][1]}` !== `${rows[1][1]}` ? rows : [['', rows[0][1]]], bar = (k, t, part) => `<div><dt>${k}</dt><dd>${t}</dd>${part === undefined ? '' : `<span class="bar" style="--v:${Math.round(Math.min(1, part) * 100)}%"></span>`}</div>`;
     cards.forEach(c => { c.classList.toggle('now', c.dataset.id === id); c.setAttribute('aria-pressed', c.dataset.id === id); }); $('drivethis').textContent = `Drive ${r.team}`;
-    $('spec').innerHTML = `<div class="card id"><p>Robot<span>${view.team === 'blue' ? 'Blue' : 'Red'} alliance</span></p><div><strong>${r.team}</strong><b>${r.by}</b><i>${under(r)}</i></div></div><div class="card bars"><h2>Spec</h2><dl>${bar('Speed', `${v.toFixed(1)} ft/s, ${r.set.drive}`, v / 20)}${same.map(([what, l]) => bar(what ? `Rocket, ${what}` : 'Rocket', l.length === 1 ? `${l[0]} only` : l.join(', '), l.length / 3)).join('')}${bar('Weight', `${r.set.weight} lb`, r.set.weight / 125)}${bar('Scores to', r.scores)}${bar('From the floor', !r.rig ? r.disc ? 'cargo and panels' : 'cargo' : r.disc ? 'panels' : r.mouth ? 'cargo' : 'nothing')}${r.only ? bar('Takes', r.only === 'panel' ? 'only hatch panels' : 'only cargo') : ''}</dl><p>${r.line}</p>${r.good ? `<p><b>Good</b> ${r.good}</p>` : ''}${r.weak ? `<p><b>Weak</b> ${r.weak}</p>` : ''}${r.rig ? '<p><b>Climbs</b> are not in the sim.</p>' : ''}</div>`;
+    $('spec').innerHTML = `<div class="card id"><p>Robot<span>${view.team === 'blue' ? 'Blue' : 'Red'} alliance</span></p><div><strong>${r.team}</strong><b>${r.by}</b><i>${under(r)}</i></div></div><div class="card bars"><h2>Spec</h2><dl>${bar('Speed', `${v.toFixed(1)} ft/s, ${r.set.drive}`, v / 20)}${same.map(([what, l]) => bar(what ? `Rocket, ${what}` : 'Rocket', l.length === 1 ? `${l[0]} only` : l.join(', '), l.length / 3)).join('')}${bar('Weight', `${r.set.weight} lb`, r.set.weight / 125)}${bar('Scores to', r.scores)}${bar('From the floor', !r.rig ? r.disc ? 'cargo and panels' : 'cargo' : r.disc ? 'panels' : r.mouth ? 'cargo' : 'nothing')}${bar('Climb', r.climb ? `level ${r.climb.level}, about ${Math.round(r.climb.hold ? r.climb.steps[r.climb.hold].t : length(r.climb))} s` : 'no', r.climb ? r.climb.level / 3 : 0)}${r.only ? bar('Takes', r.only === 'panel' ? 'only hatch panels' : 'only cargo') : ''}</dl><p>${r.line}</p>${r.good ? `<p><b>Good</b> ${r.good}</p>` : ''}${r.weak ? `<p><b>Weak</b> ${r.weak}</p>` : ''}<p><b>Climb</b> ${r.climb ? r.climb.text ?? `Like the climber of the block CAD. The time is an estimate.${r.climb.hold ? ' Then it can lift a partner: the partner drives on the forks, and you hold the button again.' : ''}` : 'None. It can park on the HAB.'}</p></div>`;
   };
   const pick = () => { open('robots', true); showGroup(groupOf(spec)); mark(spec.id); const c = cards.find(c => c.dataset.id === spec.id); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest' }); };
   $('change').onclick = pick; $('back').onclick = () => { open('robots', false); $('change').focus({ preventScroll: true }); }; $('drivethis').onclick = () => choose(marked.id);
@@ -219,16 +220,18 @@ async function await0() {
   tap('KeyB PadSlow', () => { slow = !slow; }); tap('Period', () => { stats = !stats; });
 
   // --- cameras
-  const eye = new Vector3(), look = new Vector3(), e1 = new Vector3(), l1 = new Vector3();
+  const eye = new Vector3(), look = new Vector3(), e1 = new Vector3(), l1 = new Vector3(); let turned = -1e4;
   const aim = (p, dt) => {
     const k = side(), c = s.camera;
-    if (view.camera === 'Follow') { // stays inside the walls and off the rockets; close to the wall it looks further ahead
+    if (game.up) turned = performance.now(); const swing = performance.now() - turned < 900;
+    if (view.camera === 'Follow' && game.up) { const z = p.z > 0 ? -1 : 1; e1.set(p.x + k * 3.3, p.y + 1.5, p.z + z * 2.5); l1.set(p.x + k * 0.1, p.y + 0.35, p.z); } // the climb is seen from the field: behind the robot is the wall
+    else if (view.camera === 'Follow') { // stays inside the walls and off the rockets; close to the wall it looks further ahead
       const tall = game.poses[game.pose].aim ? Math.max(0, Math.max(s.grip.getWorldPosition(put).y, s.plate.getWorldPosition(put).y) - 1.1) : 0, far = p.x - k * (3.1 + tall * 0.9), wall = HALF_L * IN - 0.25, x = Math.max(-wall, Math.min(wall, far)), lost = Math.abs(far - x);
       e1.set(x, p.y + 2.3 + Math.max(lost * 0.1, lost * 0.55 - 0.7) + tall * 0.35, Math.max(-2.4, Math.min(2.4, p.z))); l1.set(p.x + k * (1.1 + Math.min(1.6, lost) * 0.3), p.y + 0.25 + tall * 0.75, p.z);
     }
     else if (view.camera === 'Driver station') { e1.set(-k * (HALF_L * IN + 0.75), 1.68, k * (view.station - 2) * 1.82); l1.set(p.x * 0.75, 0.5, p.z * 0.6); }
     else { e1.set(-k * 0.01, 21.5, 0); l1.set(0, 0, 0); }
-    const f = jump ? 1 : 1 - Math.exp(-dt * (view.camera === 'Follow' ? 14 : 5)); jump = false;
+    const f = jump ? 1 : 1 - Math.exp(-dt * (view.camera === 'Follow' && !swing ? 14 : 5)); jump = false;
     eye.lerp(e1, f); look.lerp(l1, f); c.fov = view.camera === 'Top' ? 46 : 58; c.updateProjectionMatrix(); c.position.copy(eye); c.lookAt(look);
   };
 
@@ -250,7 +253,8 @@ async function await0() {
     m.quaternion.copy(turn);
   };
   const pieces = (f, t) => { game.balls.forEach((b, i) => show(s.cargo[i], b, last.b[i], now.b[i], f, t)); game.panels.forEach((b, i) => show(s.panels[i], b, last.c[i], now.c[i], f, t)); };
-  const board = () => { const you = view.team, them = you === 'blue' ? 'red' : 'blue'; text('you', '' + game.score[you]); text('them', '' + game.score[them]); text('ptime', $('clock').textContent); text('pphase', $('under').textContent || 'Time'); };
+  const board = () => { const you = view.team, them = you === 'blue' ? 'red' : 'blue'; text('you', '' + sum(you)); text('them', '' + sum(them)); text('ptime', $('clock').textContent); text('pphase', $('under').textContent || 'Time'); };
+  const sum = a => game.score[a] + game.f.hab(a), between = (a, b, f) => a && b ? Object.fromEntries(Object.keys(b).map(k => [k, a[k] + (b[k] - a[k]) * f])) : b; // the climber between two steps
   let felt = null; const feel = () => { if (game.caught === felt) return; felt = game.caught; if (felt && view.rumble) rumble(view.power / 100); };
   const frame = t => {
     requestAnimationFrame(frame);
@@ -258,31 +262,31 @@ async function await0() {
     input = read(set.curve); const k = side(), here = page(); menu.pad(input.nav, dt, t); if (here) turning(here, t);
     if (here === 'room' && input.spin) map.turn(input.spin * dt * 120); // J and L turn the robot on the small field
     if (mirror) { // the others go on while a page is open
-      const open = !!page(), sign = sim.tank || view.sticks === 'robot' ? 1 : k, i = open ? {} : { x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, intake: input.intake, align: input.align, slow, robot: view.sticks === 'robot' };
+      const open = !!page(), sign = sim.tank || view.sticks === 'robot' ? 1 : k, i = open ? {} : { x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, intake: input.intake, align: input.align, climb: input.climb, slow, robot: view.sticks === 'robot' };
       const f = mirror.run(dt, { x: 0, z: 0, turn: 0, ...i, gear: sim.gear, auto: game.autoAim, hatch, feed }, () => { last = pose(); }); feel(); now = pose(); bank = f * DT; if (last.o.length !== now.o.length) last = now;
       const n = Math.ceil((mirror.start - mirror.tick) / 60); if (mirror.synced && n !== count) { count = n; if (n > 0 && n < 4) say('' + n); else if (n === 0) say('Go'); } if (open && page() !== 'pause') return;
     } else {
       if (page()) { bank = 0; if (page() === 'pause') { s.render(); board(); } return; }
       const own = view.sticks === 'robot', sign = sim.tank || own ? 1 : k;
-      if (input.x || input.y || input.turn || input.intake || input.align || game.pose !== 'stow') game.go();
-      game.setMode(hatch, feed); game.intake(input.intake); game.setAlign(input.align); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
+      if (input.x || input.y || input.turn || input.intake || input.align || input.climb || game.pose !== 'stow') game.go();
+      game.setMode(hatch, feed); game.intake(input.intake); game.setAlign(input.align); game.setClimb(input.climb, Math.hypot(input.x, input.y) > 0.5 || Math.abs(input.turn) > 0.5); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
       bank += dt; if (bank > 0.1) { slowed = t; bank = 0.1; }
       if (bank >= DT) { while (bank >= DT) { if (bank < 2 * DT) last = pose(); game.step(); bank -= DT; } feel(); now = pose(); }
     }
     P.lerpVectors(last.p, now.p, bank / DT); Q.slerpQuaternions(last.q, now.q, bank / DT); if (mirror && game.off) { P.add(P2.set(...game.off.p)); Q.premultiply(Q2.set(...game.off.q)); } s.robot.position.copy(P); s.robot.quaternion.copy(Q);
-    const f = bank / DT; s.setPose(...now.j.map((v, i) => last.j[i] + (v - last.j[i]) * f)); s.robot.updateMatrixWorld(true);
-    now.o.forEach((n, i) => { const { bot, game: g } = n.o, l = last.o[i]?.o === n.o ? last.o[i] : n, at = bot.group.position.lerpVectors(l.p, n.p, f); bot.group.quaternion.slerpQuaternions(l.q, n.q, f); if (g.off) { at.add(P2.set(...g.off.p)); bot.group.quaternion.premultiply(Q2.set(...g.off.q)); } bot.set(...n.j.map((v, i) => l.j[i] + (v - l.j[i]) * f)); bot.placeWheels(g.sim.modules); bot.tag.position.set(at.x, at.y + 1.35, at.z); bot.group.updateMatrixWorld(true); });
+    const f = bank / DT; s.climb(between(last.x, now.x, f)); s.setPose(...now.j.map((v, i) => last.j[i] + (v - last.j[i]) * f)); s.robot.updateMatrixWorld(true);
+    now.o.forEach((n, i) => { const { bot, game: g } = n.o, l = last.o[i]?.o === n.o ? last.o[i] : n, at = bot.group.position.lerpVectors(l.p, n.p, f); bot.group.quaternion.slerpQuaternions(l.q, n.q, f); if (g.off) { at.add(P2.set(...g.off.p)); bot.group.quaternion.premultiply(Q2.set(...g.off.q)); } bot.climb(between(l.x, n.x, f)); bot.set(...n.j.map((v, i) => l.j[i] + (v - l.j[i]) * f)); bot.placeWheels(g.sim.modules); bot.tag.position.set(at.x, at.y + 1.35, at.z); bot.group.updateMatrixWorld(true); });
     pieces(f, t);
     const ready = game.ready, goal = game.held || game.pose === 'load' || game.pose === 'hload' ? game.aimed : null, open = goal?.bays && !game.covered(goal); s.ring.visible = !!goal;
     if (goal) { const bay = goal.kind === 'top'; s.ring.position.set(...goal.at.map((v, i) => (v + goal.n[i] * 2 + (bay && i === 1 ? 7 : 0)) * IN)); s.ring.rotation.y = Math.atan2(goal.n[0], goal.n[2]); s.ring.material.color.set(open ? '#f2a516' : ready ? '#1fc48c' : '#ffffff'); }
     s.placeWheels(sim); aim(P, dt); s.render();
     if (game.event && game.event !== heard) { heard = game.event; say(heard.text); }
-    const ph = game.phase, left = Math.ceil(ph.left); text('blue', '' + game.score.blue); text('red', '' + game.score.red); text('mph', (sim.speed / FT).toFixed(1));
+    const ph = game.phase, left = Math.ceil(ph.left); text('blue', '' + sum('blue')); text('red', '' + sum('red')); text('mph', (sim.speed / FT).toFixed(1));
     text('clock', game.match ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Practice'); text('under', game.over ? 'Match over' : !game.match ? '' : mirror && !mirror.going ? 'Get ready' : !mirror && !game.running ? 'Move to start' : ph.name); board(); $('board').classList.toggle('late', game.match && ph.name === 'End game');
     text('cycle', game.cycle ? `Last cycle ${game.cycle.toFixed(1)} s` : ''); $('cycle').hidden = !game.cycle; s.around.stock(game.match ? mirror ? game.f.stocks : { blue: 11, red: 11, [view.team]: game.stock } : { blue: 12, red: 12 }); const time = $('clock').textContent; s.around.roof.visible = view.camera !== 'Top'; s.around.show({ side: view.team, station: view.station, seats: [{ side: view.team, station: view.station, team: spec.team }, ...(mirror ? mates() : [])], time: game.match ? time : '', on: (mirror ? mirror.going : game.running) && !game.over, inside: view.camera === 'Driver station' });
     { const h = panels(), st = game.feeds; text('what', h ? 'Hatch panels' : 'Cargo'); $('mode').classList.toggle('on', h); $('feed').hidden = h || !spec.poses.load; text('from', st ? 'Station' : 'Floor'); $('feed').classList.toggle('on', st); $('mode').classList.toggle('fixed', !!spec.only); $('feed').classList.toggle('fixed', !!spec.rig && !spec.poses.floor); } $('fps').hidden = !stats; if (stats) text('fps', `${fps.toFixed(0)} fps`);
     text('pose', game.poses[game.pose].name + (!game.held ? ', empty' : game.held.kind === 'panel' ? ', panel' : ', cargo')); $('ready').hidden = !ready; text('ready', open ? 'Ready, but no panel' : 'Ready'); $('ready').className = open ? 'warn' : '';
-    const n = sim.tank && sim.tankDrive.low ? (sim.gear ? 'High gear' : 'Low gear') : '', mode = game.pilot ? (game.pilot.done ? 'Aligned' : 'Aligning') : slow ? 'Slow' : n; text('note', mode); $('note').hidden = !mode; text('net', net ? net.away ? 'No connection' : `${net.ping.toFixed(0)} ms` : ''); $('net').hidden = !net;
+    const n = sim.tank && sim.tankDrive.low ? (sim.gear ? 'High gear' : 'Low gear') : '', c = spec.climb, top = c && (c.hang ? c.hold ? c.steps[c.hold].t : length(c) : Infinity), mode = game.up && game.up < top - 1e-3 ? `Climb ${Math.round(game.up / length(c) * 100)} %` : game.hab ? `HAB level ${HAB.indexOf(game.hab)}, +${game.hab}` : game.up ? `On level ${c.level}` : game.climbs ? 'Lining up' : game.pilot ? (game.pilot.done ? 'Aligned' : 'Aligning') : slow ? 'Slow' : n; text('note', mode); $('note').hidden = !mode; $('climb').hidden = !c || game.up > 0 || game.hab > 3 || game.over || !(game.match ? ph.name === 'End game' : HALF_L - Math.abs(P.x) / IN < 140 && P.x * k < 0); text('net', net ? net.away ? 'No connection' : `${net.ping.toFixed(0)} ms` : ''); $('net').hidden = !net;
   };
   let low = 0; // a slow computer gets a less sharp picture before it gets a slow sim
   setInterval(() => {

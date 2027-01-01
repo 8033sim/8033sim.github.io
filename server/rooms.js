@@ -63,14 +63,14 @@ class Room {
     this.stop(); this.num = (this.num ?? 0) + 1; this.world = makeWorld(RAPIER); this.f = new Field(RAPIER, this.world); this.f.ship = { ...this.ship }; this.sent = []; this.tick = 0; this.first = COUNTDOWN; this.began = this.time ?? performance.now(); this.world.step(); // one step, so that the rays find the field
     for (const p of this.players) { p.best = null; if (p.ws) this.add(p, false); } this.f.newField(this.clock); this.f.running = false; this.hello(); this.news();
   }
-  stop() { for (const p of this.players) if (p.g) { p.best = p.g.points; p.g = null; } if (this.f) { this.f = null; this.world.free(); this.world = null; } }
+  stop() { for (const p of this.players) if (p.g) { p.best = p.g.points + p.g.hab; p.g = null; } if (this.f) { this.f = null; this.world.free(); this.world = null; } }
   ground = (x, z) => { const h = this.world.castRay(new RAPIER.Ray({ x: x * IN, y: 3, z: z * IN }, { x: 0, y: -1, z: 0 }), 4, true, undefined, 0x00010001); return h ? (3 - h.timeOfImpact) / IN : 0; };
   add(p, load = true) {
     const spec = robotById(p.robot), others = this.f.robots.map(g => { const t = g.me; return { x: t.x / IN, z: t.z / IN, heading: g.sim.heading, size: g.spec.size }; });
     const all = [p.spot, home(p.station), ...[2, 1, 3].map(home), ...[-60, 0, 60].map(z => ({ d: 135, z, turn: 0 }))]; let at = null; for (const s of all) { const f = s && fits(s, p.side, spec.size, this.ground); if (f && !others.some(o => clash(f, spec.size, o, o.size))) { at = f; break; } } if (!at) return false;
     const g = p.g = new Game(new DriveSim(RAPIER, p.set, spec, this.world), p.side, this.f, p.id); g.start.hold = p.hold; g.sim.reset(at.x * IN, at.z * IN, at.heading, at.y * IN + 0.002); p.queue = []; p.last = REST; p.newest = 0; p.late = this.tick; if (load) g.load(); return true;
   }
-  out(p) { if (p.g) { p.best = p.g.points; this.f.remove(p.g); p.g = null; } }
+  out(p) { if (p.g) { p.best = p.g.points + p.g.hab; this.f.remove(p.g); p.g = null; } }
   go(p) { return { k: 'go', num: this.num, first: this.first, match: this.f.match, plays: !!p.g }; }
   /** Tells everybody that the match, or the list of its robots, is new. */
   hello() { for (const p of this.players) { p.full = true; tell(p.ws, this.go(p)); } this.share(); }

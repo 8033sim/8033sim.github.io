@@ -1,5 +1,6 @@
 import { NAMES, AIMS } from './rig.js';
 import { BOTS } from '../bots/index.js';
+import { stilts, press, pull } from './climb.js';
 // The robots. One entry has everything that differs: frame, drive, joints, poses, how it takes and places game pieces, and its block model.
 // Inches, degrees, seconds. "pub" lists what comes from the team itself (binder, released CAD or robot code). All other numbers are guesses.
 // Joints: [speed, acceleration, low, high]. A pose: lift, tilt of the tool against the floor, out = speed of the ball (m/s).
@@ -16,6 +17,8 @@ const chassis = (l, w, color, pan = '#c4cbcf') => [box('base', [l, 2, 1], [0, 3.
 /** Suction cup or wheels at the end of a tool. */
 const cup = (x, y, z, color = '#23292d') => rod('tool', 1.7, 1.6, [x, y, z], color, 'x');
 
+/** How the teams climbed, as simple blocks: see climb.js. */
+const CLIMBS = { 254: s => pull(s, '#5b666c'), 1323: s => stilts(s, '#35d06a'), 2910: s => press(s, '#ef7d32'), 2767: s => pull(s, '#f2c318'), 3647: s => press(s, '#b3262c', true), 971: s => stilts(s, '#c9de3a') };
 const TEAMS = [
   { id: '254', team: '254', robot: 'Backlash', by: 'The Cheesy Poofs',
     line: 'Turret, elevator and arm. Scores to any side without turning.', scores: 'any side',
@@ -107,5 +110,10 @@ const TEAMS = [
       ...pair(z => box('mouth', [17, 1.5, 0.4], [8, 0, z], '#dfe8ec'), 8.6), rod('mouth', 1.2, 17, [16, 0, 0], '#35d06a')], hinge: [8, 13, 0, 80] },
 ];
 /** Teams first, then the ported robots. A robot without a group is a robot of a team. */
+const HOW = { // what is known about the real climbers, and what is not
+  254: 'The real robot pulled itself up on a suction pad and hung on the edge of level 3.', 1323: 'The real robot had legs. Level 3 is a guess.', 2910: 'The real robot pressed down on the platform in front and lifted its rear.',
+  2767: 'The real robot used its suction tool for the climb. Level 3 is a guess.', 3647: 'The real robot pushed itself up with a pogo stick.', 971: 'The real robot climbed on stilts.',
+};
+for (const r of TEAMS) r.climb = { ...CLIMBS[r.id](r.size), text: `${HOW[r.id]} The blocks, the way up and the time are a guess.` };
 export const ROBOTS = [...TEAMS, ...BOTS], GROUPS = ['Teams', ...new Set(BOTS.map(r => r.group))], groupOf = r => r.group ?? 'Teams';
 export const robotById = id => ROBOTS.find(r => r.id === id) ?? ROBOTS[0];

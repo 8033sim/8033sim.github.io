@@ -74,6 +74,19 @@ Lengths are in inches, angles in degrees, places in the axes of the CAD. All pla
 | `rules` | this joint may be between these angles only while the others are in their range |
 | `turret` | the name of the joint that turns to the goal by itself |
 | `feed` | seconds that a piece needs from the floor intake to the scoring tool. Add a pose `feed` |
+| `climb` | the way up to the HAB, see below |
+
+**Climb.** Joints that only move in the climb get `"climb": true` and `"rest"` (their value while the robot drives) in `joints`. Then `climb` lists the moments of the way up:
+
+```json
+"climb": { "level": 3, "face": 0, "edge": 17.75, "steps": [
+  { "time": 0, "on": 0, "up": 0, "to": { "Legs": 0 } },
+  { "time": 2, "up": 19.1, "to": { "Legs": 20.1 } },
+  { "time": 1, "on": 36 }
+] }
+```
+
+`time`: seconds since the moment before. `on`: how far the middle of the robot has gone to the wall. `up`: height over level 1, the platform is 19 up (level 2: 6). `tilt`: nose up. `to`: joints, also normal ones. What a step leaves out stays as it was. `edge`: from the middle of the robot to the platform at the start. `face`: the side that goes first, 0 front, 180 back, 90 left. `hang`: it stays in the climb at the end. For our kit, `tools/climbs.py` works the steps out from the shapes.
 
 Poses: `stow` always. Cargo: `load` (station), `floor`, `ship`, `r1` `r2` `r3` (rocket). Hatch panels: `hload` (station), `hship`, `h1` `h2` `h3`. Also `carry` and `hcarry` (stowed with a piece). A robot without the cargo tool only takes panels, and the other way round. Leave out what it cannot do.
 
@@ -84,3 +97,4 @@ What stays: the port folder, `tools/port.mjs`, the robot page with its groups, d
 3. `tools/port.mjs`: the part "poses" tests each pose against these goals. New kinds of pieces need their tool name there.
 4. `src/field.js` and `data/field.json`: the shapes of the field. `src/keys.js` and `src/main.js`: a button for each pose.
 5. `test/bots.test.js`: the table `LEVEL`.
+6. `src/climb.js`: levels, points and the place of the end game. The path with its steps can stay.

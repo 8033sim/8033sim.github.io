@@ -129,5 +129,5 @@ export function makeScene(canvas) {
     }
     copy(); gl.setScissorTest(false); gl.setViewport(0, 0, innerWidth, innerHeight);
   };
-  return { gl, scene, camera, around, cargo, panels, discMat, ring, sun, use, extra, drop, turntable, get robot() { return bot.group; }, get grip() { return bot.grip; }, get plate() { return bot.plate; }, get low() { return bot.low; }, setPose: (...j) => bot.set(...j), setWheels: sim => bot.setWheels(sim.modules, sim.radius), placeWheels: sim => bot.placeWheels(sim.modules), team: c => { color = c === 'blue' ? BLUE : RED; bot?.bumperMat.color.set(color); }, softer: () => { if (sharp > 0.75) { sharp -= 0.25; size(); } else sun.castShadow = false; }, render: () => gl.render(scene, camera) };
+  return { gl, scene, camera, around, cargo, panels, discMat, ring, sun, use, extra, drop, turntable, get robot() { return bot.group; }, get grip() { return bot.grip; }, get plate() { return bot.plate; }, get low() { return bot.low; }, setPose: (...j) => bot.set(...j), climb: v => bot.climb(v), setWheels: sim => bot.setWheels(sim.modules, sim.radius), placeWheels: sim => bot.placeWheels(sim.modules), team: c => { color = c === 'blue' ? BLUE : RED; bot?.bumperMat.color.set(color); }, softer: () => { if (sharp > 0.75) { sharp -= 0.25; size(); } else sun.castShadow = false; }, render: () => gl.render(scene, camera) };
 }

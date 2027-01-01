@@ -7,6 +7,8 @@ KIT, OUT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
 sys.path[:0] = [str(KIT), str(KIT / "designs")]
 import numpy as np
 import acheck, cadquery as cq
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import climbs
 from robots import T
 
 KEYS = {"Start": "stow", "Cargo Floor": "floor", "Panel Floor": "floor", "Cargo Feed": "feed", "Panel Handoff": "feed", "Cargo Station": "load", "Cargo Ship": "ship", "Cargo Low": "r1", "Cargo Mid": "r2", "Cargo High": "r3",
@@ -79,16 +81,17 @@ def export(n):
     start = poses["stow"][0]; varied = {k for l in poses.values() for j in l for k in j if any(q.get(k, 0) != j[k] for o in poses.values() for q in o)} | ({"Turret"} & set(joints))
     driven = [k for k in [*virtual, *joints] if k in varied and k not in follow]
     follow = {k: v for k, v in follow.items() if any(m in driven for m in v[0])}
-    moving = set(driven) | set(follow); rest = {k: v for k, v in start.items() if k in joints and k not in moving}
+    climb = climbs.climb(n, s, poses); legs = climbs.JOINTS.get(n, [])      # joints that only work in the climb
+    moving = set(driven) | set(follow) | set(legs); rest = {k: v for k, v in start.items() if k in joints and k not in moving}
     if n == "19": rest = {k: v for k, v in rest.items() if not k.startswith("Lift")}
-    M = b.matrices(rest)
+    M = b.matrices(rest); home = b.matrices({**rest, **{k: start.get(k, 0) for k in legs}})
     root = lambda name: name if name and b.bodies[name].joint and b.bodies[name].joint["name"] in moving else root(b.bodies[name].parent) if name else None
     # weights: speed and acceleration of the joints, and the height of the center of mass
     lbs, _ = s.lbs(); mass = {}
     for part, rows in s.rows.items():
         if part == "BUMPER": continue
         body = s.body_of.get(part, "CHASSIS"); w = acheck.weight(rows) if s.color.get(part) != "#3f3f46" else 0; c = s.whole[part].Center()
-        mass.setdefault(body, []).append((w, point(M[body], c.toTuple()) if body in M else np.array(c.toTuple())))
+        mass.setdefault(body, []).append((w, point(home[body], c.toTuple()) if body in home else np.array(c.toTuple())))
     below = lambda name: [x for x in b.bodies if name in chain(x)]
     def chain(x): return [x] + (chain(b.bodies[x].parent) if b.bodies[x].parent else [])
     all_ = [q for l in mass.values() for q in l]; known = sum(w for w, _ in all_); other = max(lbs - known, 0)
@@ -115,6 +118,7 @@ def export(n):
     for k in driven:
         lo, hi = virtual.get(k) or (joints[k]["low"], joints[k]["high"]); v, a = pace(k)
         out[k] = dict(kind="slide" if k in virtual or joints[k]["kind"] == "slide" else "turn", range=[lo, hi], speed=v, accel=a)
+    for k in legs: out[k] = dict(kind="slide" if joints[k]["kind"] == "slide" else "turn", range=[joints[k]["low"], joints[k]["high"]], climb=True, rest=round(float(start.get(k, 0)), 3))
     for k, (f, plus) in follow.items(): out[k] = dict(kind="slide" if joints[k]["kind"] == "slide" else "turn", range=[joints[k]["low"], joints[k]["high"]], follow=f, plus=round(plus, 3))
     bodies = {}
     for name in b.bodies:
@@ -164,6 +168,7 @@ def export(n):
                drive=dict(type="swerve", motor="Kraken X60", ratio=7.03, wheel=4, amps=80) if b.drive == "swerve" else dict(type="tank", motor="Kraken X60", motors=2, high=7, amps=60, wheel=4, space=along - 3.25, half=across - 1.75, drop=.1),
                joints=out, bodies=bodies, tools=tools, poses=clean, rules=RULES.get(n, []), parts=parts)
     if n in FEED: doc["feed"] = FEED[n]
+    if climb: doc["climb"] = climb
     if n == "03": doc["turret"] = "Turret"
     # proof: the same places as in the design, worked out again from robot.json alone
     worst = 0
@@ -181,7 +186,7 @@ def export(n):
 def place(doc, tool, j):
     def value(k):
         q = doc["joints"][k]
-        if "follow" not in q: return j.get(k, 0)
+        if "follow" not in q: return j.get(k, q.get("rest", 0))
         return min(max(sum(f * value(m) for m, f in q["follow"].items()) + q["plus"], q["range"][0]), q["range"][1])
     p, name = np.array(tool["at"], float), tool["body"]
     while name != "base":

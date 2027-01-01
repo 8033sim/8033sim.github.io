@@ -10,6 +10,8 @@ Up to 6 players, 3 against 3. This needs the web version, not the file.
 2. The others open Multiplayer, type the code and press Join, or open the link from Copy link.
 3. Everybody picks an open place on an alliance, a robot and a starting spot. The first player is the host and starts the match.
 
+- The host can drag a player to another place, also on the other alliance, for example for 3 against 0. Or click the player, then the place. Dropped on another player, the two swap. Not during a match.
+- Each alliance fills the side bays of its own cargo ship, with cargo or with null panels: one choice for all side bays. The host can set both.
 - Only the host can start, restart or end a match. The others can leave, and can join a match that is running.
 - The menu does not pause a game with others. A lost connection, or a reload of the page, keeps the robot for 30 seconds.
 - The number in ms is the network delay.
@@ -34,8 +36,9 @@ On AWS: `aws/up.sh` puts it online or sends a new version (this ends running mat
 | Score cargo or place a panel | K or Space | RT |
 | Rocket low, middle, high | U I O or 1 2 3 | A, B, Y |
 | Cargo ship | P or 4 | X |
-| Stow arm | the same height again | the same height again, or D-pad left |
+| Stow arm | the same height again | the same height again, or a short press on D-pad left |
 | Align to the left or right hatch | hold Q or E | hold LB or RB |
+| Climb, near the own HAB | hold C | hold D-pad left |
 | Cargo / hatch panels | Z | D-pad down |
 | Intake mode, floor or station | X | D-pad right |
 | Flip camera | V | press right stick |
@@ -46,7 +49,7 @@ On AWS: `aws/up.sh` puts it online or sends a new version (this ends running mat
 | Show stats | . | |
 | Full screen | Y | |
 
-The keys are the same as in FRS Reefscape. Z is its Coral / algae, X its Intake mode. Different: B is slow mode (FRS: score breakdown), G is the tank gear, and C (climb) does nothing yet. The list is also in Settings, Keyboard.
+The keys are the same as in FRS Reefscape. Z is its Coral / algae, X its Intake mode. Different: B is slow mode (FRS: score breakdown), G is the tank gear. C is the climb. The list is also in Settings, Keyboard.
 
 Rumble: the controller shakes once when the robot takes a game piece, from the floor or from the station. On or off and the strength are in Settings, Controller (normal: on, 60 %). It stays quiet while the keyboard drives. The browser must support it, otherwise the page says so. test/rumble.test.js checks it.
 
@@ -68,7 +71,18 @@ Rumble: the controller shakes once when the robot takes a game piece, from the f
 - Left and right pick between the two hatches of a rocket, as seen when looking at the rocket, or the two front bays of the ship. Other goals: the closest one.
 - With no height chosen it takes the closest low spot, or the loading station if the robot is empty.
 - It has no path planning. It goes around the front of a rocket, but not around the cargo ship, other robots or loose cargo.
-- Tests: 18 random starts for each robot and goal. The four swerves always scored. The tank robots scored 16 to 18 of 18.
+- Tests: 18 random starts for each robot and goal. The swerves nearly always scored, the tank robots 15 to 18 of 18.
+
+## Climb
+- Hold C near the own HAB. The robot drives in front of the platform by itself, turns, and climbs. Let go to stop, hold again to go on. Steer after letting go, and it goes back down. Shooting and the arm are off meanwhile.
+- With a climb: the six team robots, and the archetypes 01, 04, 07, 09, 11, 12, 13, 14, 19, 20, 21 and 22. 21 climbs to level 2, the others to level 3. 254, 2767, 13 and 20 stay hanging or standing in the climb at the end, the others drive on the platform.
+- 13 lifts a partner too. 13 climbs first and stops with its forks on level 1. The partner drives over the forks, up to the platform. Then the driver of 13 holds C again.
+- Points: 3, 6 or 12 for HAB level 1, 2 or 3, for each robot (manual 5.3). In a match they count in the last 30 s and only if the robot left its HAB once. In practice always. A robot without a climber can park on level 1.
+- There is room for one robot on level 3. If another robot is in the way, the climb waits.
+- The robot follows a fixed path (`src/climb.js`), it is not free physics: it cannot fall, slip or be pushed while it climbs. So the climbs are safer here than on a real robot.
+- Paths of the archetypes: from the climber in the block CAD, feet stay on level 1, arms stay on the platform (`tools/climbs.py`). The times, 4 to 9 s without the way to the HAB, are estimates.
+- Climbers of the team robots: guesses, drawn as simple blocks. Known are only the kinds: 254 suction, 971 stilts, 3647 pogo stick, 2910 pushes down in front and lifts the rear, 1323 legs, 2767 its suction tool. That 1323 and 2767 reached level 3 is a guess too.
+- Tests: `test/climb.test.js`, and `ONLY=climb` in `test/net.test.js`.
 
 ## Robots
 One table, `src/robots.js`, has everything that differs between robots. Settings, Robot shows what is known about the robot in use.
@@ -94,7 +108,7 @@ The robot page has two groups: Teams and Archetypes (click, or LB and RB). The 2
 
 - From the block CAD: frame, shapes, joints, reach, heights, which side scores, gear ratios, weight, center of mass.
 - Guesses: joint speed is 80% of the free speed of the motors, with a limit (95 in/s, 400 °/s). Ball speeds are picked by the porting tool, not by the design. Time from the floor intake to the scoring tool 0.9 to 1 s for 02, 10 and 11. Frame of the wheels and current limits as for the team robots.
-- Not in the sim: climbs, which decide much of what 01, 04, 07, 09, 11, 12, 13, 14, 19, 20, 21 and 22 are worth. Suction that leaks, jams, and a high lift that makes a robot tip.
+- Not in the sim: suction that leaks, jams, and a high lift that makes a robot tip.
 - 11 and 14 only take panels, 12 only takes cargo. Z does nothing there, and they always start with their own piece.
 - Robots without a floor intake take cargo from the station also when X says floor.
 - 06 and 17 are tanks that can score to the side. Auto align drives them beside the goal and then turns. 17 uses its sides only if it already stands beside the goal.
@@ -120,7 +134,7 @@ The robot page has two groups: Teams and Archetypes (click, or LB and RB). The 2
 ## Simplified
 - The sandstorm is only 15 s on the clock: the driver drives from the start. The clock starts with the first move.
 - The setup lets the robot start anywhere on its half for practice, and says if it is not a legal match start.
-- No climb and no fouls. Robots can push each other, but there are no penalties. Limits for extension outside the frame are not checked.
+- No fouls. Robots can push each other, but there are no penalties. Limits for extension outside the frame are not checked.
 - A ball goes through the port, and a panel onto the hatch, by a rule and not by contact.
 - The arm hits the field, but not loose cargo, other arms or its own robot. A high lift does not make the robot tip more easily.
 - In practice the human player never runs out. In a match there are 11 cargo and 19 panels.

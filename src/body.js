@@ -65,16 +65,23 @@ export function makeRobot(spec, mesh64, colors) {
     for (const n in lots) for (const color in lots[n]) node[n].add(new T.Mesh(mergeGeometries(lots[n][color]), new T.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.08 })));
     group.add(new T.Mesh(ring(spec.size, spec.gap ?? 0), bumperMat)); node.tool.add(grip); (spec.rear ? group : node.tool).add(plate);
   }
+  const limbs = !rig && spec.climb?.bodies; // the climber of a team robot
+  if (limbs) {
+    for (const name in limbs) { const b = limbs[name], up = limbs[b.on]?.at ?? [0, 0, 0]; add('climb ' + name, b.on === 'base' ? group : node['climb ' + b.on], ...b.at.map((v, i) => v - up[i])); node['climb ' + name].userData.home = node['climb ' + name].position.clone(); }
+    for (const p of spec.climb.blocks) { const at = limbs[p.body]?.at ?? [0, 0, 0], g = p.shape === 'box' ? new T.BoxGeometry(...p.size.map(v => v * IN)) : new T.CylinderGeometry(p.size[0] * IN, p.size[0] * IN, p.size[1] * IN, 22); if (p.along === 'z') g.rotateX(Math.PI / 2); g.translate(...p.at.map((v, i) => (v - at[i]) * IN)); (node['climb ' + p.body] ?? group).add(new T.Mesh(g, new T.MeshStandardMaterial({ color: p.color, roughness: 0.5, metalness: 0.08 }))); }
+  }
   const put = (o, [d, up, more = 0]) => o.position.set((d * Math.cos(more * R) - up * Math.sin(more * R)) * IN, (d * Math.sin(more * R) + up * Math.cos(more * R)) * IN, 0);
   if (!rig) put(grip, spec.hold); if (rig); else if (spec.rear) { plate.position.set(-spec.rear[0] * IN, spec.rear[1] * IN, 0); plate.rotation.z = Math.PI / 2; } else { put(plate, spec.panel); plate.rotation.z = (spec.panel[2] - 90) * R; } // the axis of a panel is its y axis
   group.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
   const halfL = spec.size.l / 2 + ROBOT.bumper + 0.03, halfW = spec.size.w / 2 + ROBOT.bumper + 0.03;
   for (const [x, z, turn] of [[halfL, 0, 90], [-halfL, 0, -90], [0, halfW, 0], [0, -halfW, 180]]) { if (spec.gap && x > 0) continue; const n = numberPlate(spec.team); n.position.set(x * IN, 4.75 * IN, z * IN); n.rotation.y = turn * R; group.add(n); }
 
-  const names = Object.keys(spec.joints), axis = new T.Vector3();
+  const names = Object.keys(spec.joints), axis = new T.Vector3(); let extra = null; // joints in the climb
+  const turn = (n, b, a) => { axis.set(...b.axis); if (b.slide) n.position.copy(n.userData.home).addScaledVector(axis, a * IN); else n.quaternion.setFromAxisAngle(axis, a * R); };
   /** The value of every joint, in the order of spec.joints. */
   const set = (...j) => {
-    if (rig) { const v = values(rig, Object.fromEntries(names.map((k, i) => [k, j[i]]))); for (const name in rig.bodies) { const b = rig.bodies[name], n = node[name], a = v[b.joint] ?? 0; axis.set(...b.axis); if (b.slide) n.position.copy(n.userData.home).addScaledVector(axis, a * IN); else n.quaternion.setFromAxisAngle(axis, a * R); } return; }
+    if (rig) { const v = values(rig, { ...Object.fromEntries(names.map((k, i) => [k, j[i]])), ...extra }); for (const name in rig.bodies) turn(node[name], rig.bodies[name], v[rig.bodies[name].joint] ?? 0); return; }
+    for (const name in limbs || {}) { const k = limbs[name].joint; turn(node['climb ' + name], limbs[name], extra?.[k] ?? spec.climb.rest[k]); }
     const [turret, lift, arm, wrist, jaw, mouth] = j;
     if (spec.cad) {
       for (const s of [1, -1]) node['jaw' + s].rotation.y = s * jaw * 30 * R; // closed: both wheels go into the 6 in hole of a panel
@@ -94,5 +101,7 @@ export function makeRobot(spec, mesh64, colors) {
     placeWheels(modules);
   };
   const placeWheels = modules => modules.forEach((m, i) => { const w = wheels[i]; w.at.position.set(m.x, m.y + m.up, m.z); w.at.rotation.y = -m.angle; w.spin.rotation.z = -m.roll; });
-  return { spec, group, grip, plate, low, set, setWheels, placeWheels, bumperMat };
+  /** The joints of the climber, or null while the robot drives. set() shows them. */
+  const climb = v => { extra = v; };
+  return { spec, group, grip, plate, low, climb, set, setWheels, placeWheels, bumperMat };
 }
