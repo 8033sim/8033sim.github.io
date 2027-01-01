@@ -171,10 +171,10 @@ export class Game {
   put(...a) { this.f.put(...a); } free(list) { return this.f.free(list); } hang(...a) { this.f.hang(...a); } store(...a) { this.f.store(...a); } hangPin(p) { this.f.hangPin(p); } tally() { this.f.tally(this); } step() { this.f.step(); }
   newField(match = false) { this.f.ship = this.start.ship; this.f.newField(match); }
   /** Forgets the last match. */
-  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; }
+  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = this.caught = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; }
   /** Starts with one game piece and the arm down. */
-  load() { this.take(this.free((this.spec.only ?? this.start.hold) === 'panel' ? this.panels : this.balls)); this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = null; }
-  take(b) { this.put(b, 'held', [0, -5, 0]); b.owner = this; b.by = null; b.bay = null; this.held = b; }
+  load() { this.take(this.free((this.spec.only ?? this.start.hold) === 'panel' ? this.panels : this.balls)); this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = this.caught = null; }
+  take(b) { this.put(b, 'held', [0, -5, 0]); b.owner = this; b.by = null; b.bay = null; this.held = b; this.caught = { t: this.t }; }
   setPose(name) {
     const all = this.poses;
     if (this.held?.kind === 'panel') name = TWIN[name] ?? (name === 'load' || name === 'hload' || name === 'floor' ? 'stow' : name);

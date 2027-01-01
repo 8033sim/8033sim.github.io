@@ -7,7 +7,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Meta') held.clear(); // a Mac does not report the release of other keys while Cmd is down
   if (e.metaKey || e.ctrlKey || e.altKey || /^(SELECT|TEXTAREA|INPUT)$/.test(e.target.tagName) && e.code !== 'Escape') return;
   if (driving() && /^(Arrow|Space)/.test(e.code) || e.code === 'Escape') e.preventDefault();
-  if (!e.repeat) { held.add(e.code); taps[e.code]?.(e); }
+  if (!e.repeat) { byPad = false; held.add(e.code); taps[e.code]?.(e); }
 });
 addEventListener('keyup', e => held.delete(e.code));
 addEventListener('blur', () => held.clear());
@@ -16,7 +16,7 @@ const shape = (v, curve) => { const a = Math.max(0, (Math.abs(v) - 0.08) / 0.92)
 const stick = (x, y, curve) => { const r = Math.min(1, Math.hypot(x, y)), s = r > 0.08 ? ((r - 0.08) / 0.92) ** curve / r : 0; return [x * s, y * s]; };
 // What each one does is in main.js. On the pages the D-pad and the left stick move the highlight, see menu.js
 const BUTTONS = { 0: 'PadA', 1: 'PadB', 2: 'PadX', 3: 'PadY', 4: 'PadL', 5: 'PadR', 7: 'PadScore', 8: 'PadBack', 9: 'PadStart', 10: 'PadSlow', 11: 'PadCamera', 12: 'PadUp', 13: 'PadDown', 14: 'PadLeft', 15: 'PadRight' };
-let before = [], last = null; // the controller that was used last drives, if there are two
+let before = [], last = null, byPad = false; // the controller that was used last drives, if there are two
 export function read(curve) {
   const k = (...c) => c.some(v => held.has(v)) ? 1 : 0;
   let x = k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), y = k('KeyD') - k('KeyA'), turn = k('KeyJ', 'ArrowLeft') - k('KeyL', 'ArrowRight');
@@ -29,9 +29,14 @@ export function read(curve) {
     if (Math.hypot(sx, sy) > 0) x = -sy, y = sx;
     if (r) turn = -r;
     left ||= !!pad.buttons[4]?.pressed; right ||= !!pad.buttons[5]?.pressed; intake ||= pad.buttons[6]?.value > 0.4 || !!pad.buttons[6]?.pressed;
-    const now = pad.buttons.map(b => b.pressed), used = now.some((b, i) => b && !before[i]), old = before; before = now;
+    const now = pad.buttons.map(b => b.pressed), used = now.some((b, i) => b && !before[i]), old = before; before = now; if (used || sx || sy || r || intake && !k('ShiftLeft', 'ShiftRight', 'KeyF')) byPad = true;
     if (!driving()) { const d = i => now[i] ? 1 : 0, [mx, my] = stick(pad.axes[0] ?? 0, pad.axes[1] ?? 0, 1), dx = d(15) - d(14), dy = d(13) - d(12); nav = { x: dx || (dy ? 0 : mx), y: dy || (dx ? 0 : my), rx: r, ry: shape(pad.axes[3] ?? 0, 1), used }; }
     for (const i in BUTTONS) if (now[i] && !old[i]) taps[BUTTONS[i]]?.({ pad: true });
   }
-  return { x, y, turn, spin, nav, intake, align: left ? 'left' : right ? 'right' : null, pad: pad ? { name: pad.id.replace(/\s*\(.*$/, ''), standard: pad.mapping === 'standard' } : null };
+  return { x, y, turn, spin, nav, intake, align: left ? 'left' : right ? 'right' : null, pad: pad ? { name: pad.id.replace(/\s*\(.*$/, ''), standard: pad.mapping === 'standard', rumble: !!pad.vibrationActuator?.playEffect } : null };
+}
+/** Shakes the controller. power: 0 to 1. Only while somebody drives with it, a controller on the table stays quiet. always: to try it out in the settings. */
+export function rumble(power, always = false) {
+  const pad = [...navigator.getGamepads?.() ?? []].find(p => p?.connected && p.index === last); if (!pad || !byPad && !always) return;
+  pad.vibrationActuator?.playEffect?.('dual-rumble', { startDelay: 0, duration: 220, strongMagnitude: power, weakMagnitude: power })?.catch?.(() => {}); // the browser may refuse, for example in a hidden tab
 }

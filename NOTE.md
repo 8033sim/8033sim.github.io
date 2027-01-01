@@ -48,6 +48,8 @@ On AWS: `aws/up.sh` puts it online or sends a new version (this ends running mat
 
 The keys are the same as in FRS Reefscape. Z is its Coral / algae, X its Intake mode. Different: B is slow mode (FRS: score breakdown), G is the tank gear, and C (climb) does nothing yet. The list is also in Settings, Keyboard.
 
+Rumble: the controller shakes once when the robot takes a game piece, from the floor or from the station. On or off and the strength are in Settings, Controller (normal: on, 60 %). It stays quiet while the keyboard drives. The browser must support it, otherwise the page says so. test/rumble.test.js checks it.
+
 ## Menus
 - Controller: left stick or D-pad moves the highlight, A selects, B goes back, LB and RB change the tab in Settings and the group on the robot page, the right stick scrolls. Start starts the match, Y changes the robot, X changes the alliance.
 - Keyboard: arrow keys, Enter, Esc.
@@ -92,7 +94,7 @@ The robot page has two groups: Teams and Archetypes (click, or LB and RB). The 2
 
 - From the block CAD: frame, shapes, joints, reach, heights, which side scores, gear ratios, weight, center of mass.
 - Guesses: joint speed is 80% of the free speed of the motors, with a limit (95 in/s, 400 °/s). Ball speeds are picked by the porting tool, not by the design. Time from the floor intake to the scoring tool 0.9 to 1 s for 02, 10 and 11. Frame of the wheels and current limits as for the team robots.
-- Not in the sim: climbs, which decide much of what 01, 07, 09, 11, 12, 13, 14, 19, 20, 21 and 22 are worth. Suction that leaks, jams, and a high lift that makes a robot tip.
+- Not in the sim: climbs, which decide much of what 01, 04, 07, 09, 11, 12, 13, 14, 19, 20, 21 and 22 are worth. Suction that leaks, jams, and a high lift that makes a robot tip.
 - 11 and 14 only take panels, 12 only takes cargo. Z does nothing there, and they always start with their own piece.
 - Robots without a floor intake take cargo from the station also when X says floor.
 - 06 and 17 are tanks that can score to the side. Auto align drives them beside the goal and then turns. 17 uses its sides only if it already stands beside the goal.
@@ -127,7 +129,7 @@ The robot page has two groups: Teams and Archetypes (click, or LB and RB). The 2
 - A robot can get stuck half on the edge of the HAB or depot, mostly with tank drive: 2 times in 9 minutes of random driving with tanks, 0 times in 9 minutes with swerves. The only way out is Restart (R).
 - At the high rocket port with 254, from about 12 in away, it can say Ready and the ball still misses.
 - With a tank robot, auto align sometimes stops short, mostly at the high rocket hatch and the loading station. Let go, back up and hold again.
-- Never tried with a real gamepad, only with a simulated one.
+- Never tried with a real gamepad, only with a simulated one. So how strong the rumble feels is not checked.
 - Playing together was tested with computer players with added delay up to 220 ms there and back, and online from one house, never with real people far away. In a push between two robots, small jumps can be seen when the delay is long. Short stalls of the Wi-Fi do not move the game clock.
 - With 6 robots on a slow laptop the picture gets less sharp, and then loses its shadows, to keep the speed.
 

@@ -5,7 +5,7 @@ import { ROBOTS, GROUPS, groupOf, robotById } from './robots.js';
 import { IN, HALF_L } from './field.js';
 import { makeScene } from './scene.js';
 import { Game } from './game.js';
-import { read, onTap, whileDriving } from './input.js';
+import { read, rumble, onTap, whileDriving } from './input.js';
 import { plan, fits, clash, home, place } from './room.js';
 import { Mirror } from './mirror.js';
 import { Online, canPlay } from './online.js';
@@ -13,7 +13,7 @@ import { KEYS, PADS, sheet } from './keys.js';
 import { menus } from './menu.js';
 
 const $ = id => document.getElementById(id), KEY = 'deep-space-sim-3', FT = 0.3048;
-const VIEW = { camera: 'Follow', team: 'blue', station: 2, turret: true, assist: false, sticks: 'field', ship: 'cargo', hold: 'panel', clock: true, robot: '254', spot: null, name: '' };
+const VIEW = { camera: 'Follow', team: 'blue', station: 2, turret: true, assist: false, sticks: 'field', ship: 'cargo', hold: 'panel', clock: true, robot: '254', spot: null, name: '', rumble: true, power: 60 };
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) ?? {}; } catch { return {}; /* no storage: start with the normal values */ } };
 const saved = load(KEY), old = load('deep-space-sim-2'); // the version before kept its values under another name
 const view = { ...VIEW, ...(old.view && { robot: old.view.robot ?? '254', team: old.view.team }), ...saved.view }, sets = saved.sets ?? old.sets ?? {}; // each robot keeps its own values
@@ -59,6 +59,12 @@ async function await0() {
   whileDriving(() => !page());
   /** A setting with a few choices, all in view. */
   const option = (list, label, values, get, put, small, locked) => { const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<span>${label}${small ? `<small>${small}</small>` : ''}</span><div class="seg" role="group" aria-label="${label}">${values.map(([v, t]) => `<button data-v="${v}" aria-pressed="${`${v}` === `${get()}`}">${t}</button>`).join('')}</div>`; for (const b of r.querySelectorAll('button')) { b.disabled = !!locked; b.onclick = () => { for (const o of b.parentNode.children) o.setAttribute('aria-pressed', o === b); put(b.dataset.v); store(); }; } list.append(r); };
+  /** A setting with a slider. */
+  const slider = (list, label, [lo, hi, step, unit], get, put, small, locked) => {
+    const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<label>${label}${small ? `<small>${small}</small>` : ''}</label><div class="slide"><input type="range" min="${lo}" max="${hi}" step="${step}" aria-label="${label}"><output></output></div>`; r.classList.toggle('locked', !!locked);
+    const e = r.querySelector('input'), o = r.querySelector('output'), show = () => { o.textContent = `${+(+get()).toFixed(2)} ${unit}`; e.style.setProperty('--v', `${(get() - lo) / (hi - lo) * 100}%`); };
+    e.disabled = !!locked; e.value = get(); show(); e.oninput = () => { put(+e.value); show(); store(); }; list.append(r);
+  };
   const ON = [['off', 'Off'], ['on', 'On']], yes = v => v ? 'on' : 'off';
   const colors = () => { const c = ['var(--blue)', 'var(--red)']; if (view.team === 'red') c.reverse(); document.body.style.setProperty('--side', c[0]); document.body.style.setProperty('--other', c[1]); };
   /** The pose in the pictures. tools/port.mjs measures ported robots in the same one. */
@@ -79,10 +85,11 @@ async function await0() {
     option(list, 'Drivetrain', [['swerve', 'Swerve'], ['tank', sim.tankDrive.low ? 'Tank, 2 speeds' : 'Tank']], () => set.drive, v => { set.drive = v; sim.configure(set); s.setWheels(sim); draw(); });
     for (const [name, label, lo, hi, step, unit, text, only] of SLIDERS) {
       if (only && only !== set.drive) continue;
-      const r = document.createElement('div'); r.className = 'row'; r.innerHTML = `<label>${label}${text ? `<small>${text}</small>` : ''}</label><div class="slide"><input type="range" min="${lo}" max="${hi}" step="${step}" aria-label="${label}"><output></output></div>`;
-      const e = r.querySelector('input'), o = r.querySelector('output'), show = () => { o.textContent = `${+(+set[name]).toFixed(2)} ${unit}`; e.style.setProperty('--v', `${(set[name] - lo) / (hi - lo) * 100}%`); };
-      e.value = set[name]; show(); e.oninput = () => { set[name] = +e.value; show(); sim.configure(set); store(); }; list.append(r);
+      slider(list, label, [lo, hi, step, unit], () => set[name], v => { set[name] = v; sim.configure(set); }, text);
     }
+    const c = $('shake'), shake = () => { if (view.rumble) rumble(view.power / 100, true); }; c.textContent = '';
+    option(c, 'Rumble', ON, () => yes(view.rumble), v => { view.rumble = v === 'on'; shake(); draw(); }, 'The controller shakes when the robot takes a game piece, from the floor or from the station.');
+    slider(c, 'Rumble strength', [10, 100, 5, '%'], () => view.power, v => { view.power = v; shake(); }, '', !view.rumble);
     $('about').textContent = `${spec.rig ? `${spec.team} ${spec.robot}. ${spec.pub}` : `${spec.team} ${spec.robot}. From the team: ${spec.pub[0].toLowerCase() + spec.pub.slice(1)}`} The rest is guessed.${spec.real === set.drive ? '' : ` The real robot had ${spec.real} drive.`}`;
     setup();
   });
@@ -231,6 +238,7 @@ async function await0() {
   };
   const pieces = (f, t) => { game.balls.forEach((b, i) => show(s.cargo[i], b, last.b[i], now.b[i], f, t)); game.panels.forEach((b, i) => show(s.panels[i], b, last.c[i], now.c[i], f, t)); };
   const board = () => { const you = view.team, them = you === 'blue' ? 'red' : 'blue'; text('you', '' + game.score[you]); text('them', '' + game.score[them]); text('ptime', $('clock').textContent); text('pphase', $('under').textContent || 'Time'); };
+  let felt = null; const feel = () => { if (game.caught === felt) return; felt = game.caught; if (felt && view.rumble) rumble(view.power / 100); };
   const frame = t => {
     requestAnimationFrame(frame);
     const dt = Math.min(0.25, Math.max(0, (t - before) / 1000)); before = t; if (dt < 0.2) fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05; if (t > noteUntil) $('toast').className = '';
@@ -238,7 +246,7 @@ async function await0() {
     if (here === 'room' && input.spin) map.turn(input.spin * dt * 120); // J and L turn the robot on the small field
     if (mirror) { // the others go on while a page is open
       const open = !!page(), sign = sim.tank || view.sticks === 'robot' ? 1 : k, i = open ? {} : { x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, intake: input.intake, align: input.align, slow, robot: view.sticks === 'robot' };
-      const f = mirror.run(dt, { x: 0, z: 0, turn: 0, ...i, gear: sim.gear, auto: game.autoAim, hatch, feed }, () => { last = pose(); }); now = pose(); bank = f * DT; if (last.o.length !== now.o.length) last = now;
+      const f = mirror.run(dt, { x: 0, z: 0, turn: 0, ...i, gear: sim.gear, auto: game.autoAim, hatch, feed }, () => { last = pose(); }); feel(); now = pose(); bank = f * DT; if (last.o.length !== now.o.length) last = now;
       const n = Math.ceil((mirror.start - mirror.tick) / 60); if (mirror.synced && n !== count) { count = n; if (n > 0 && n < 4) say('' + n); else if (n === 0) say('Go'); } if (open && page() !== 'pause') return;
     } else {
       if (page()) { bank = 0; if (page() === 'pause') { s.render(); board(); } return; }
@@ -246,7 +254,7 @@ async function await0() {
       if (input.x || input.y || input.turn || input.intake || input.align || game.pose !== 'stow') game.go();
       game.setMode(hatch, feed); game.intake(input.intake); game.setAlign(input.align); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
       bank += dt; if (bank > 0.1) { slowed = t; bank = 0.1; }
-      if (bank >= DT) { while (bank >= DT) { if (bank < 2 * DT) last = pose(); game.step(); bank -= DT; } now = pose(); }
+      if (bank >= DT) { while (bank >= DT) { if (bank < 2 * DT) last = pose(); game.step(); bank -= DT; } feel(); now = pose(); }
     }
     P.lerpVectors(last.p, now.p, bank / DT); Q.slerpQuaternions(last.q, now.q, bank / DT); if (mirror && game.off) { P.add(P2.set(...game.off.p)); Q.premultiply(Q2.set(...game.off.q)); } s.robot.position.copy(P); s.robot.quaternion.copy(Q);
     const f = bank / DT; s.setPose(...now.j.map((v, i) => last.j[i] + (v - last.j[i]) * f)); s.robot.updateMatrixWorld(true);
@@ -267,7 +275,7 @@ async function await0() {
   setInterval(() => {
     text('signal', net ? net.away ? 'No connection' : `Ping ${net.ping.toFixed(0)} ms` : ''); $('signal').hidden = !net;
     low = !document.hidden && !page() && fps < 48 ? low + 1 : 0; if (low > 7) { low = 0; s.softer(); }
-    $('pad').textContent = input.pad ? input.pad.name + (input.pad.standard ? '' : ' (unknown layout, the sticks may be mixed up)') : 'To use a gamepad, plug it in and press any button.';
+    $('pad').textContent = input.pad ? input.pad.name + (input.pad.standard ? '' : ' (unknown layout, the sticks may be mixed up)') + (input.pad.rumble ? '' : '. This browser cannot make it rumble.') : 'To use a gamepad, plug it in and press any button.';
     $('stats').textContent = `Free speed ${(sim.motor().free / FT).toFixed(1)} ft/s, used ${(sim.top / FT).toFixed(1)}\nTotal ${(sim.mass / 0.4536).toFixed(0)} lb, ${fps.toFixed(0)} frames/s${performance.now() - slowed < 3000 ? '\nComputer too slow: the sim runs slower than real time' : ''}`;
   }, 400);
   game.step(); field(); buildCards(); title(); $('wait').hidden = true; if (canPlay && /^#[A-Za-z]{4}$/.test(location.hash)) join(location.hash.slice(1).toUpperCase()); requestAnimationFrame(t => { before = t; frame(t); });

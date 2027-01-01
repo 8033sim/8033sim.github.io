@@ -89,7 +89,7 @@ export class Mirror {
     const want = this.codes[i], was = h.code[i], now = this.f.code(b);
     if (want !== was) { // the server has it somewhere else. If this browser moved it after that moment, wait for the answer to that
       if (now !== was) { this.miss[i] = 0; return; } const mine = want === 100 + this.me.id || was === 100 + this.me.id || b.by === this.me; if (++this.miss[i] < (mine ? 5 : 1)) return;
-      this.miss[i] = 0; if (mine) this.stats.wrong++; this.f.setCode(b, want); if (want === 1) this.lay(b, this.where[i], Math.min(ahead, 0.25)); else if (want === 100 + this.me.id) { this.me.busy = this.f.t + (this.me.rig ? this.me.pose === 'floor' && this.me.poses.feed ? this.me.rig.feed : 0 : this.me.spec.handoff ?? 0); this.me.back = this.f.t + 0.1; } return;
+      this.miss[i] = 0; if (mine) this.stats.wrong++; this.f.setCode(b, want); if (want === 1) this.lay(b, this.where[i], Math.min(ahead, 0.25)); else if (want === 100 + this.me.id) { this.me.caught = { t: this.f.t }; this.me.busy = this.f.t + (this.me.rig ? this.me.pose === 'floor' && this.me.poses.feed ? this.me.rig.feed : 0 : this.me.spec.handoff ?? 0); this.me.back = this.f.t + 0.1; } return;
     }
     this.miss[i] = 0; if (want !== 1 || now !== 1 || b.since > h.t) return; const s = this.where[i], o = i * 6, dp = [0, 1, 2].map(k => s.p[k] - h.pos[o + k]), dv = [0, 1, 2].map(k => s.v[k] - h.pos[o + 3 + k]), far = Math.hypot(...dp), fast = Math.hypot(...dv); if (far < 0.004 && fast < 0.05) return;
     if (b.pile !== null) { if (far < 0.03) return; const n = b.pile; for (const x of this.f.balls) if (x.pile === n) { x.pile = null; x.body.setBodyType(this.f.R.RigidBodyType.Dynamic, true); } }
