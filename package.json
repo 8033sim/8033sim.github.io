@@ -1,10 +1,10 @@
 {
-  "name": "deep-space-drive-sim",
+  "name": "8033-sim",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "port": "node tools/port.mjs",
+    "port": "node games/2019/tools/port.mjs",
     "site": "node build.mjs && node tools/site.mjs",
     "test": "node --test test/"
   },
@@ -12,5 +12,11 @@
     "@dimforge/rapier3d-compat": "^0.21.0",
     "esbuild": "^0.28.2",
     "three": "^0.188.0"
+  },
+  "imports": {
+    "#game/*": {
+      "game2023": "./games/2023/*",
+      "default": "./games/2019/*"
+    }
   }
 }

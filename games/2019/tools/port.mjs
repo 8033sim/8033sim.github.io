@@ -1,8 +1,8 @@
 // Puts robots into the sim: node tools/port.mjs <port folder> [<port folder> ...]     PORTING.md explains the folder.
 // Writes bots/<id>.json (how the robot works, also for the server) and bots/mesh/<id>.json (how it looks), and tries every pose against the goals of the field.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'; import { join } from 'node:path';
-if (!existsSync('bots/index.js')) { mkdirSync('bots', { recursive: true }); writeFileSync('bots/index.js', 'export const BOTS = [];\n'); }
-const { NAMES, AIMS, tool, values, carry } = await import('../src/rig.js'), { field, lands, PINS } = await import('../src/game.js'), { ROBOT, MOTORS } = await import('../src/drive.js'), { IN } = await import('../src/field.js');
+const HOME = existsSync('games/2019/bots') ? 'games/2019/bots' : 'bots'; if (!existsSync(`${HOME}/index.js`)) { mkdirSync(HOME, { recursive: true }); writeFileSync(`${HOME}/index.js`, 'export const BOTS = [];\n'); }
+const { NAMES, AIMS, tool, values, carry } = await import('../../../src/rig.js'), { field, lands, PINS } = await import('#game/game.js'), { ROBOT, MOTORS } = await import('../../../src/drive.js'), { IN } = await import('#game/field.js');
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], round = (v, n = 3) => +v.toFixed(n) + 0, D = Math.PI / 180, { bays, ports } = field();
 const fail = (id, text) => { throw new Error(`${id}: ${text}`); };
 
@@ -78,13 +78,13 @@ export function port(folder) {
   if (!MOTORS[t.motor]) fail(id, `motor: one of ${Object.keys(MOTORS).join(', ')}`); const low = rig.tools.floor && poses.floor ? tool(rig, 'floor', poses.floor.ways[0].to).p : null;
   const bot = { id, team: d.number ?? id, robot: d.name, by: d.by ?? d.name, group: d.group, kind: d.kind, line: d.line ?? '', good: d.good, weak: d.weak, scores, size, tall: round(tall, 0), only, set: { drive: t.type, motor: t.motor, weight: d.weight, ratio: t.type === 'swerve' ? t.ratio : 6.75, wheel: t.type === 'swerve' ? t.wheel : 4, amps: t.type === 'swerve' ? t.amps : 80 }, real: t.type, ...(t.type === 'tank' && { tank: { motor: t.motor, motors: t.motors, high: t.high, ...(t.low && { low: t.low }), amps: t.amps, wheel: t.wheel, space: t.space, half: t.half, drop: t.drop ?? 0.1 } }), cog: d.cog ?? 9, face: null, angle: d.angle ?? 20, ...(rig.turret && { turret: joints[rig.turret].slice(2) }),
     ...(low && (rig.tools.floor.piece === 'panel' ? { disc: [round(low[0], 1), 0] } : { mouth: [round(low[0], 1), round(low[1], 1)] })), joints, poses, rig, ...(climb && { climb }), pub: d.pub ?? 'A design, not a real robot. Sizes, reach and gears from its block CAD.' };
-  mkdirSync('bots/mesh', { recursive: true }); writeFileSync(`bots/${id}.json`, JSON.stringify(bot) + '\n'); writeFileSync(`bots/mesh/${id}.json`, JSON.stringify({ extent: [round(wide * IN), round(high * IN)], lots: all.map(l => ({ body: l.body, color: l.color, v: b64(new Int16Array(l.v)), i: b64(new Uint16Array(l.i)) })) }) + '\n');
+  mkdirSync(`${HOME}/mesh`, { recursive: true }); writeFileSync(`${HOME}/${id}.json`, JSON.stringify(bot) + '\n'); writeFileSync(`${HOME}/mesh/${id}.json`, JSON.stringify({ extent: [round(wide * IN), round(high * IN)], lots: all.map(l => ({ body: l.body, color: l.color, v: b64(new Int16Array(l.v)), i: b64(new Uint16Array(l.i)) })) }) + '\n');
   console.log(`${id} ${d.name}: ${tris} triangles, scores to ${scores}${only ? `, only ${only}` : ''}`); for (const k in speeds) console.log(`   ${NAMES[k]}: ${speeds[k].join('; ')}`); for (const n of notes) console.log(`   LOOK: ${n}`); return notes;
 }
 /** The lists that the sim imports: every robot in bots/. */
 export function index() {
-  const ids = readdirSync('bots').filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort(), name = i => `b${i}`, list = (dir, what) => `// Made by tools/port.mjs. Do not change it by hand.\n${ids.map((id, i) => `import ${name(i)} from './${id}.json' with { type: 'json' };`).join('\n')}\nexport const ${what};\n`;
-  writeFileSync('bots/index.js', list('', `BOTS = [${ids.map((_, i) => name(i)).join(', ')}]`)); mkdirSync('bots/mesh', { recursive: true }); writeFileSync('bots/mesh/index.js', list('', `MESHES = { ${ids.map((id, i) => `'${id}': ${name(i)}`).join(', ')} }`)); console.log(`${ids.length} robots in bots/`);
+  const ids = readdirSync(HOME).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort(), name = i => `b${i}`, list = (dir, what) => `// Made by tools/port.mjs. Do not change it by hand.\n${ids.map((id, i) => `import ${name(i)} from './${id}.json' with { type: 'json' };`).join('\n')}\nexport const ${what};\n`;
+  writeFileSync(`${HOME}/index.js`, list('', `BOTS = [${ids.map((_, i) => name(i)).join(', ')}]`)); mkdirSync(`${HOME}/mesh`, { recursive: true }); writeFileSync(`${HOME}/mesh/index.js`, list('', `MESHES = { ${ids.map((id, i) => `'${id}': ${name(i)}`).join(', ')} }`)); console.log(`${ids.length} robots in bots/`);
 }
 let bad = 0; for (const f of process.argv.slice(2)) try { port(f); } catch (e) { bad++; console.error(`NOT PORTED ${e.message}`); }
 index(); if (bad) process.exitCode = 1;

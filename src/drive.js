@@ -1,6 +1,6 @@
 // Driving physics. No graphics here, so the tests run the same code as the sim.
-import { fieldPieces, IN, HALF_L, HALF_W } from './field.js';
-import { ROBOTS } from './robots.js';
+import { fieldPieces, IN, HALF_L, HALF_W } from '#game/field.js';
+import { ROBOTS } from '#game/robots.js';
 
 export const DT = 1 / 240;
 const LB = 0.45359237, G = 9.81, FT = 0.3048;

@@ -1,5 +1,5 @@
 // The 2D field of the waiting room: drag the robot to its starting spot.
-import { fieldPieces, HALF_L, HALF_W } from './field.js';
+import { fieldPieces, HALF_L, HALF_W } from '#game/field.js';
 import { ROBOT } from './drive.js';
 
 /** The normal spot in front of a driver station: inches from the own wall, inches to the right of the drivers, degrees to the left. */

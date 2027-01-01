@@ -2,11 +2,11 @@
 import * as T from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import fieldData from '../data/field.json';
-import { fieldPieces, IN, HALF_L, HALF_W } from './field.js';
+import fieldData from '#game/data/field.json';
+import { fieldPieces, IN, HALF_L, HALF_W } from '#game/field.js';
 import { makeRobot, extent } from './body.js';
 import { arena } from './arena.js';
-import { BALL, PANEL, CARGO, DISCS } from './game.js';
+import { BALL, PANEL, CARGO, DISCS } from '#game/game.js';
 
 const mesh64 = s => { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)), v = new Int16Array(b.buffer), p = new Float32Array(v.length); for (let i = 0; i < v.length; i++) p[i] = v[i] / 2000; const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(p, 3)); return toCreasedNormals(g, 0.6); };
 /** Without the faces that lie flat on the carpet: nobody sees them, and they flicker through it. */

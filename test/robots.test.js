@@ -1,6 +1,6 @@
 // The same tasks for every robot of a team. bots.test.js has the ported ones. ROBOT=1323 node --test test/robots.test.js runs one of them.
 import test from 'node:test'; import assert from 'node:assert/strict'; import RAPIER from '@dimforge/rapier3d-compat';
-import { DriveSim, DT, normal } from '../src/drive.js'; import { Game } from '../src/game.js'; import { ROBOTS } from '../src/robots.js'; import { IN, HALF_L } from '../src/field.js';
+import { DriveSim, DT, normal } from '../src/drive.js'; import { Game } from '#game/game.js'; import { ROBOTS } from '#game/robots.js'; import { IN, HALF_L } from '#game/field.js';
 await RAPIER.init();
 const make = (spec, side = 'blue') => { const g = new Game(new DriveSim(RAPIER, {}, spec), side); g.sim.reset(); return g; };
 const run = (g, s, f) => { for (let i = 0; i < s / DT; i++) { f?.(); g.step(); } };

@@ -1,5 +1,5 @@
 // How often does a pickup work? node test/pickup.mjs
-import RAPIER from '@dimforge/rapier3d-compat'; import { DriveSim, DEFAULTS, DT } from '../src/drive.js'; import { Game } from '../src/game.js'; import { IN } from '../src/field.js';
+import RAPIER from '@dimforge/rapier3d-compat'; import { DriveSim, DEFAULTS, DT } from '../src/drive.js'; import { Game } from '#game/game.js'; import { IN } from '#game/field.js';
 await RAPIER.init();
 const go = (z, turn, speed, first) => { const g = new Game(new DriveSim(RAPIER, DEFAULTS)); g.held = null; g.sim.reset(-215 * IN, z * IN, Math.PI + turn); g.intake(true); const got = [];
   for (let n = 0; n < first; n++) { // drive in with the intake down until it has a ball, back out, and again

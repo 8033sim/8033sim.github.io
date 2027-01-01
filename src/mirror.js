@@ -2,7 +2,7 @@
 // The server's answer comes for a moment that has passed, so it is compared with what this browser had at that moment, and only the difference is corrected.
 import { DT } from './drive.js';
 import { SUB, RATE, SHARE, packInput, readRobot, steer, REST } from './net.js';
-import { BALL } from './game.js';
+import { BALL } from '#game/game.js';
 
 const KEEP = 160, TICK = 1 / RATE, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mul = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];

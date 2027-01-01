@@ -1,9 +1,9 @@
 // Cargo, hatch panels, arm, scoring and match clock on top of the driving physics. No graphics here.
 import { IN, HALF_L, HALF_W } from './field.js';
-import { DT, ROBOT } from './drive.js';
-import { tool, allowed } from './rig.js';
+import { DT, ROBOT } from '../../src/drive.js';
+import { tool, allowed } from '../../src/rig.js';
 import { HAB, length, level, place, spot } from './climb.js';
-import { clash } from './room.js';
+import { clash } from '../../src/room.js';
 
 const D = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), G = 9.81;
 const rot = (q, [a, b, c]) => { const { x, y, z, w } = q, tx = 2 * (y * c - z * b), ty = 2 * (z * a - x * c), tz = 2 * (x * b - y * a); return [a + w * tx + y * tz - z * ty, b + w * ty + z * tx - x * tz, c + w * tz + x * ty - y * tx]; };

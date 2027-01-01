@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import RAPIER from '@dimforge/rapier3d-compat';
-import { DriveSim, DEFAULTS, DT } from '../src/drive.js'; import { Game } from '../src/game.js'; import { IN, HALF_L } from '../src/field.js';
+import { DriveSim, DEFAULTS, DT } from '../src/drive.js'; import { Game } from '#game/game.js'; import { IN, HALF_L } from '#game/field.js';
 await RAPIER.init();
 const make = (side = 'blue') => { const g = new Game(new DriveSim(RAPIER, DEFAULTS), side); g.sim.reset(); return g; };
 const cover = g => { for (const b of g.bays) { if (b.ball) { g.put(b.ball, 'none', [0, -5, 0]); b.ball = null; } if (!b.panel) g.hang(g.free(g.panels), b, true); } g.tally(); g.count = 0; return g; };

@@ -1,6 +1,6 @@
 // Pretend players for the network tests: each has its own world, like a browser, and a slow line to the server. Time is pretend too, so it runs fast.
 import RAPIER from '@dimforge/rapier3d-compat';
-import { DriveSim, normal } from '../src/drive.js'; import { Game } from '../src/game.js'; import { robotById } from '../src/robots.js'; import { Mirror } from '../src/mirror.js'; import { IN } from '../src/field.js'; import { Rooms, ready } from '../server/rooms.js';
+import { DriveSim, normal } from '../src/drive.js'; import { Game } from '#game/game.js'; import { robotById } from '#game/robots.js'; import { Mirror } from '../src/mirror.js'; import { IN } from '#game/field.js'; import { Rooms, ready } from '../server/rooms.js';
 await ready;
 export class Line { // delay in ms, jitter in ms. In order, as in TCP. hold: until when nothing comes through
   constructor(delay, jitter, rnd) { Object.assign(this, { delay, jitter, rnd, q: [], last: 0, hold: 0 }); }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DriveSim, DT, DEFAULTS } from '../src/drive.js';
-import { IN, HALF_L, HALF_W } from '../src/field.js';
+import { IN, HALF_L, HALF_W } from '#game/field.js';
 await RAPIER.init();
 const FT = 0.3048, run = (s, t, each) => { for (let i = 0; i < t / DT; i++) { s.step(); each?.(s); } };
 const make = (set, x = -5.0, z = 2.0, h = 0) => { const s = new DriveSim(RAPIER, set); s.reset(x, z, h); run(s, 0.3); return s; };

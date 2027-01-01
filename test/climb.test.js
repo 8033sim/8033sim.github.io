@@ -1,6 +1,6 @@
 // The climb: every robot that has one drives to its platform, goes up, scores, and comes down again. ROBOT=a13 runs one robot.
 import test from 'node:test'; import assert from 'node:assert/strict'; import RAPIER from '@dimforge/rapier3d-compat';
-import { DriveSim, DT } from '../src/drive.js'; import { Game } from '../src/game.js'; import { ROBOTS, robotById } from '../src/robots.js'; import { IN, HALF_L } from '../src/field.js'; import { HAB, length, along } from '../src/climb.js'; import { values } from '../src/rig.js';
+import { DriveSim, DT } from '../src/drive.js'; import { Game } from '#game/game.js'; import { ROBOTS, robotById } from '#game/robots.js'; import { IN, HALF_L } from '#game/field.js'; import { HAB, length, along } from '#game/climb.js'; import { values } from '../src/rig.js';
 await RAPIER.init(); const some = process.env.ROBOT?.split(','), mine = id => !some || some.includes(id), list = ROBOTS.filter(r => r.climb && mine(r.id));
 const step = (g, s, { hold = false, back = false, stop, x = 0 } = {}) => { let t = 0; for (; t < s && !stop?.(); t += DT) { g.setClimb(hold, back); g.sim.drive({ x, z: 0, turn: 0, robot: false, slow: false }); g.step(); } return t; };
 const make = (id, side = 'blue', set = {}, d = 130, z = 20, turn = 0.4, match = false) => { const g = new Game(new DriveSim(RAPIER, set, robotById(id)), side, undefined); g.autoAim = false; if (match) g.newField?.(true); const k = side === 'blue' ? 1 : -1; g.sim.reset(k * (d - HALF_L) * IN, z * IN, turn); g.setPose('stow'); step(g, 0.3); return g; };

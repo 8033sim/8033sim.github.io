@@ -1,6 +1,6 @@
 // Auto align: from many places, turned any way, hold the button, shoot when it stops. ROBOT=1323 runs one robot.
 import test from 'node:test'; import assert from 'node:assert/strict'; import RAPIER from '@dimforge/rapier3d-compat';
-import { DriveSim, DT } from '../src/drive.js'; import { Game } from '../src/game.js'; import { ROBOTS } from '../src/robots.js'; import { IN } from '../src/field.js';
+import { DriveSim, DT } from '../src/drive.js'; import { Game } from '#game/game.js'; import { ROBOTS } from '#game/robots.js'; import { IN } from '#game/field.js';
 await RAPIER.init(); let r = 5; const rnd = () => (r = r * 48271 % 2147483647) / 2147483647;
 const step = (g, s, stop) => { let t = 0; for (; t < s && !stop?.(); t += DT) { g.sim.drive({ x: 0, z: 0, turn: 0, robot: false, slow: false }); g.step(); } return t; };
 const empty = g => { if (g.held) g.put(g.held, 'none', [0, -5, 0]); g.held = null; };

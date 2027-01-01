@@ -23,7 +23,7 @@ for (const [delay, jitter] of [[8, 3], [80, 30]]) group('mode', `hatch panel mod
   assert.ok(f.robots.filter(g => g.count > 1 || g.count === 1 && g.held?.kind === 'panel').length >= 3, 'scored, and took the next panel without a button'); for (const b of p.bots) { same(p, b); assert.ok(b.mirror.stats.wrong <= 3); } p.run(0.6); for (const g of f.robots) assert.ok(!g.hatch, 'off again');
 });
 // every ported robot plays online, four in a match. BOTS=0 or 1 runs every second match
-import { BOTS } from '../bots/index.js';
+import { BOTS } from '#game/bots/index.js';
 for (let n = 0; n < BOTS.length; n += 4) if (!process.env.BOTS || +process.env.BOTS === n / 4 % 2) group('bots', `${BOTS.slice(n, n + 4).map(b => b.id).join(', ')} play together`, () => {
   const p = party(BOTS.slice(n, n + 4).map(b => b.id), { delay: 40, jitter: 15 }, 3 + n); p.bots[0].say({ k: 'start' }); p.run(32, auto); const score = p.bots.map(b => b.game.points); p.run(2);
   console.log(`   ${p.bots.map((b, i) => `${b.spec.id} ${score[i]} points, ${b.mirror.stats.wrong} wrong guesses`).join('; ')}`); for (const b of p.bots) { same(p, b); for (const r of p.room.f.robots) { const o = b.game.f.robots.find(q => q.id === r.id); for (const k in r.j) assert.ok(Math.abs(o.j[k].at - r.j[k].at) < 1.5, `${b.spec.id} sees ${k} of ${r.spec.id} at ${o.j[k].at}, not ${r.j[k].at}`); } } assert.ok(score.filter(v => v > 0).length >= p.bots.length - 1, `points ${score}`);
@@ -73,7 +73,7 @@ group('room', 'a full server says so, and a place is free again after leaving', 
   const p = new Party(12); p.rooms.people = 3; p.run(0.05); const a = p.add('254', { delay: 5 }); p.run(0.3); p.add('1323', { delay: 5, code: a.room.code }); p.add('971', { delay: 5 }); p.run(0.3); const late = p.add('2910', { delay: 5, code: a.room.code }); p.run(0.3); assert.match(late.errors[0] ?? '', /full with 3/); a.say({ k: 'leave' }); p.run(0.3); const again = p.add('2910', { delay: 5 }); p.run(0.3); assert.ok(again.room);
 });
 // every robot with a climber climbs online: out, line up, halfway, wait, a bit back, on, up. HALF=0 or 1 runs every second match
-import { ROBOTS } from '../src/robots.js'; import { length } from '../src/climb.js'; import { IN } from '../src/field.js';
+import { ROBOTS } from '#game/robots.js'; import { length } from '#game/climb.js'; import { IN } from '#game/field.js';
 const climbers = ROBOTS.filter(r => r.climb).map(r => r.id);
 for (let n = 0; n < climbers.length; n += 2) if (!process.env.HALF || +process.env.HALF === n / 2 % 2) for (const [delay, jitter] of [[10, 4], [90, 30]]) group('climb', `${climbers[n]} and ${climbers[n + 1]} climb with a delay of ${delay * 2} ms`, () => {
   const p = party(climbers.slice(n, n + 2), { delay, jitter }, 20 + n); p.bots[0].say({ k: 'start' }); const out = {}, half = {}, worst = {}; if (p.bots[0].me.side === p.bots[1].me.side) { p.bots[0].say({ k: 'move', id: 1, side: 'red', station: 2 }); }

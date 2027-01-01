@@ -1,6 +1,6 @@
 // Starting spots of the waiting room: every robot, both alliances.
 import test from 'node:test'; import assert from 'node:assert/strict'; import RAPIER from '@dimforge/rapier3d-compat';
-import { DriveSim, DT } from '../src/drive.js'; import { Game } from '../src/game.js'; import { ROBOTS } from '../src/robots.js'; import { IN } from '../src/field.js'; import { SPOT, fits, place } from '../src/room.js';
+import { DriveSim, DT } from '../src/drive.js'; import { Game } from '#game/game.js'; import { ROBOTS } from '#game/robots.js'; import { IN } from '#game/field.js'; import { SPOT, fits, place } from '../src/room.js';
 await RAPIER.init();
 for (const spec of ROBOTS) test(`${spec.id} starting spots`, () => {
   for (const side of ['blue', 'red']) {

@@ -1,6 +1,6 @@
 // The same tasks for every ported robot (bots/). ROBOT=a01,a07 node --test test/bots.test.js runs only these.
 import test from 'node:test'; import assert from 'node:assert/strict'; import RAPIER from '@dimforge/rapier3d-compat';
-import { DriveSim, DT } from '../src/drive.js'; import { Game } from '../src/game.js'; import { BOTS } from '../bots/index.js'; import { tool, values, carry, allowed } from '../src/rig.js'; import { IN, HALF_L } from '../src/field.js';
+import { DriveSim, DT } from '../src/drive.js'; import { Game } from '#game/game.js'; import { BOTS } from '#game/bots/index.js'; import { tool, values, carry, allowed } from '../src/rig.js'; import { IN, HALF_L } from '#game/field.js';
 await RAPIER.init(); const D = Math.PI / 180, some = process.env.ROBOT?.split(',');
 const make = (spec, side = 'blue') => { const g = new Game(new DriveSim(RAPIER, {}, spec), side); g.sim.reset(); g.setMode(false); return g; };
 const run = (g, s, f) => { for (let i = 0; i < s / DT; i++) { f?.(); g.step(); } };

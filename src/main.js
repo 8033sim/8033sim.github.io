@@ -1,17 +1,17 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Quaternion, Vector3 } from 'three';
 import { DriveSim, DT, normal } from './drive.js';
-import { ROBOTS, GROUPS, groupOf, robotById } from './robots.js';
-import { IN, HALF_L } from './field.js';
+import { ROBOTS, GROUPS, groupOf, robotById } from '#game/robots.js';
+import { IN, HALF_L } from '#game/field.js';
 import { makeScene } from './scene.js';
-import { Game } from './game.js';
+import { Game } from '#game/game.js';
 import { read, rumble, onTap, whileDriving } from './input.js';
 import { plan, fits, clash, home, place } from './room.js';
 import { Mirror } from './mirror.js';
 import { Online, canPlay } from './online.js';
 import { cleanShip } from './net.js';
-import { KEYS, PADS, sheet } from './keys.js';
-import { HAB, length } from './climb.js';
+import { KEYS, PADS, sheet } from '#game/keys.js';
+import { HAB, length } from '#game/climb.js';
 import { menus } from './menu.js';
 
 const $ = id => document.getElementById(id), KEY = 'deep-space-sim-3', FT = 0.3048;

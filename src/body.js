@@ -1,11 +1,11 @@
 // The picture of one robot: the block CAD for 254, block models from the table in robots.js for the other teams, and the meshes in bots/ for ported robots.
 import * as T from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import robotData from '../data/robot.json';
-import { IN } from './field.js';
+import robotData from '#game/data/robot.json';
+import { IN } from '#game/field.js';
 import { ROBOT } from './drive.js';
 import { values } from './rig.js';
-import { MESHES } from '../bots/mesh/index.js';
+import { MESHES } from '#game/bots/mesh/index.js';
 
 const R = Math.PI / 180;
 function numberPlate(text) {

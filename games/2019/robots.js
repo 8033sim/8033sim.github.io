@@ -1,5 +1,5 @@
-import { NAMES, AIMS } from './rig.js';
-import { BOTS } from '../bots/index.js';
+import { NAMES, AIMS } from '../../src/rig.js';
+import { BOTS } from './bots/index.js';
 import { stilts, press, pull } from './climb.js';
 // The robots. One entry has everything that differs: frame, drive, joints, poses, how it takes and places game pieces, and its block model.
 // Inches, degrees, seconds. "pub" lists what comes from the team itself (binder, released CAD or robot code). All other numbers are guesses.

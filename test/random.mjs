@@ -1,8 +1,8 @@
 // Drives at random and counts what must not happen. node test/random.mjs <swerve|tank|robot number> <minutes> <seed>
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DriveSim, DT } from '../src/drive.js';
-import { Game } from '../src/game.js'; import { robotById } from '../src/robots.js';
-import { IN, HALF_L, HALF_W } from '../src/field.js';
+import { Game } from '#game/game.js'; import { robotById } from '#game/robots.js';
+import { IN, HALF_L, HALF_W } from '#game/field.js';
 await RAPIER.init();
 const [, , drive = 'swerve', minutes = 5, seed = 1] = process.argv; let r = +seed * 7919 + 1; const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647;
 const s = new DriveSim(RAPIER, /^\d/.test(drive) ? {} : { drive }, robotById(drive)), out = { drive, seed: +seed, minutes: +minutes, outside: 0, tipped: 0, lost: 0, stuck: 0, fastest: 0, highest: 0 }, where = [];

@@ -52,4 +52,4 @@ def robot():
         parts.append(dict(name=r['name'],joint=joint.get(r['name'],'intake'),color=colors[r['name']],mesh=pack({'m':[t@turn.T]})['m'])); print(r['name'],len(t),colors[r['name']])
     # places of the joints in the CAD, inches, in sim axes. The CAD is drawn with arm and intake level
     return dict(parts=parts,joints=dict(turret=[0,0,0],carriage=[0,0,0],arm=[0,18,0],intake=[21,18,0],**{'jaw1':[23.1,18,3.5],'jaw-1':[23.1,18,-3.5]}))
-json.dump(field(),open('data/field.json','w')); json.dump(robot(),open('data/robot.json','w'))
+json.dump(field(),open('games/2019/data/field.json','w')); json.dump(robot(),open('games/2019/data/robot.json','w'))

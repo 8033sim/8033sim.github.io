@@ -2,9 +2,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { DriveSim, makeWorld } from '../src/drive.js';
-import { Field, Game } from '../src/game.js';
-import { robotById } from '../src/robots.js';
-import { IN } from '../src/field.js';
+import { Field, Game } from '#game/game.js';
+import { robotById } from '#game/robots.js';
+import { IN } from '#game/field.js';
 import { fits, clash, home } from '../src/room.js';
 import { SUB, RATE, SHARE, COUNTDOWN, REST, cleanInput, cleanName, cleanPlayer, cleanShip, packPieces, packRobot, steer } from '../src/net.js';
 

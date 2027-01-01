@@ -1,6 +1,6 @@
 // What the server and the players tell each other during a match. Numbers are sent as whole numbers to keep the messages short.
 import { MOTORS, normal } from './drive.js';
-import { ROBOTS } from './robots.js';
+import { ROBOTS } from '#game/robots.js';
 
 export const SUB = 4, RATE = 60; // physics steps in one tick, ticks per second
 export const COUNTDOWN = 3 * RATE; // ticks before a match starts

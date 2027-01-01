@@ -1,7 +1,7 @@
 // Everything around the field: a dim sports hall, stands with people, driver stations, scoring table. Only for the look: nothing here is solid.
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { IN, HALF_L, HALF_W } from './field.js';
+import { IN, HALF_L, HALF_W } from '#game/field.js';
 
 const HALL = { x: 17.6, z: 12.6, y: 8.6 }, STATION = 1.829; // half length, half width, height of the walls (m); width of one player station
 const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
