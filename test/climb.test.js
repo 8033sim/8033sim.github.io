@@ -40,3 +40,6 @@ test('the Elevator Operator lifts a partner', () => {
     step(g, 0.1); both(2.5, false, -0.35); both(0.3, false, 0); const w = where(b); console.log(id, 'on the forks', JSON.stringify(w), 'up', g.up.toFixed(2)); both(7, true, 0); both(0.5, false, 0); console.log('   after', JSON.stringify(where(b)), b.level, g.level, 'up', g.up.toFixed(2)); assert.equal(b.level, 3); assert.equal(g.level, 3); assert.equal(g.f.hab('blue'), 24);
   }
 });
+test('a robot parked in front of the platform: the driver gets a message, and the climb starts when it leaves', () => {
+  if (!a('a20')) return; const g = make('a20', 'blue', {}, 130, 0), b = new Game(new DriveSim(RAPIER, {}, robotById('254'), g.f.world), 'blue', g.f, 1); b.sim.reset((67.5 - HALF_L) * IN, 0, 0); g.event = null; step(g, 6, { hold: true }); assert.equal(g.up, 0); assert.match(g.event?.text ?? '', /in the way/); b.sim.reset(0, 2, 0); step(g, 12, { hold: true, stop: () => g.level === 3 }); assert.equal(g.level, 3);
+});

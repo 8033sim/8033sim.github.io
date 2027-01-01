@@ -179,7 +179,7 @@ export class Game {
   put(...a) { this.f.put(...a); } free(list) { return this.f.free(list); } hang(...a) { this.f.hang(...a); } store(...a) { this.f.store(...a); } hangPin(p) { this.f.hangPin(p); } tally() { this.f.tally(this); } step() { this.f.step(); }
   newField(match = false) { this.f.ship = { ...this.start.ship }; this.f.newField(match); }
   /** Forgets the last match. */
-  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = this.caught = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; this.setUp(0); this.dir = 0; this.want = this.spent = this.sink = this.out = false; this.way = null; this.hab = 0; }
+  fresh() { this.count = 0; this.points = 0; this.cycle = null; this.lastScore = null; this.wait = 0; this.held = null; this.gone = null; this.back = null; this.busy = 0; this.next = null; this.event = this.caught = null; this.align = this.pilot = null; this.sucking = false; this.parked = false; this.setUp(0); this.dir = 0; this.want = this.spent = this.sink = this.out = false; this.way = null; this.hab = this.warned = 0; }
   /** Starts with one game piece and the arm down. */
   load() { this.take(this.free((this.spec.only ?? this.start.hold) === 'panel' ? this.panels : this.balls)); this.setPose('stow'); for (const k in this.j) Object.assign(this.j[k], { at: this.j[k].to, v: 0 }); this.event = this.caught = null; }
   take(b) { this.put(b, 'held', [0, -5, 0]); b.owner = this; b.by = null; b.bay = null; this.held = b; this.caught = { t: this.t }; }
@@ -391,8 +391,10 @@ export class Game {
   line() {
     const { sim, me } = this, c = this.spec.climb, goal = spot(c, this.side, me.z / IN), [nx, , nz] = goal.n, d = [goal.at[0] * IN - me.x, 0, goal.at[2] * IN - me.z], h = Math.atan2(nz, -nx) - c.face * D; if (this.pose !== 'stow' && !this.next) this.setPose('stow'); if (this.next && this.t >= this.busy) { const n = this.next; this.next = null; this.setPose(n); }
     this.seen = this.aimed = null; sim.cmd.nudge = null; sim.cmd.limit = 1; this.goals(); this.pilot = this.way ??= { near: false, stop: null }; this.pilot.goal = goal; this.steer(d, h, Math.sign(Math.cos(c.face * D)) || 1); this.pilot = null; this.move();
-    const out = -(d[0] * nx + d[2] * nz) / IN, e = Math.abs(Math.atan2(Math.sin(h - sim.heading), Math.cos(h - sim.heading))); if (out < c.edge + 0.6 && Math.abs(d[2]) < 2.5 * IN && e < 0.08 && !this.arriving && this.t >= this.busy) this.setUp(0.001);
+    const out = -(d[0] * nx + d[2] * nz) / IN, e = Math.abs(Math.atan2(Math.sin(h - sim.heading), Math.cos(h - sim.heading))); if (out < c.edge + 0.6 && Math.abs(d[2]) < 2.5 * IN && e < 0.08 && !this.arriving && this.t >= this.busy) return this.setUp(0.001);
+    this.way.stuck = sim.speed < 0.06 ? (this.way.stuck ?? 0) + DT : 0; if (this.way.stuck > 1) this.blocked('Cannot get to the platform. Is something in the way?');
   }
+  blocked(text) { if (!(this.t < this.warned)) { this.warned = this.t + 2; this.say(text); } }
   /** From driving to climbing and back. */
   setUp(v) {
     const was = this.up; this.up = v; if (v > 0 === was > 0) return; const b = this.sim.body, R = this.R; this.sim.rail = v > 0; this.sim.held = null; b.setBodyType(v > 0 ? R.RigidBodyType.KinematicPositionBased : R.RigidBodyType.Dynamic, true); if (v > 0) return;
@@ -403,7 +405,7 @@ export class Game {
     const { sim } = this, c = this.spec.climb, b = sim.body, end = length(c), p = b.translation(), stop = c.hold ? c.steps[c.hold].t : end; if (!this.puppet) this.dir = this.over ? 0 : this.want && !this.spent ? 1 : this.sink ? -1 : 0;
     let t = clamp(this.up + this.dir * DT, 0, end); if (c.hold && this.dir > 0 && this.up < stop && t >= stop) { t = stop; this.spent = true; this.say('On level 3. To lift a partner: it drives on the forks, then climb again'); }
     let to = place(c, this.side, p.z / IN, t); const size = this.spec.size, far = o => (o.me.x / IN - to.x) ** 2 + (o.me.z / IN - to.z) ** 2, was = o => (o.me.x - p.x) ** 2 / IN ** 2 + (o.me.z - p.z) ** 2 / IN ** 2;
-    if (this.dir && t < stop && !this.puppet && this.f.robots.some(o => o !== this && Math.abs(o.me.y / IN - to.y) < 6 && far(o) < was(o) - 1e-5 && clash(to, size, { x: o.me.x / IN, z: o.me.z / IN, heading: o.sim.heading }, o.spec.size))) { t = this.up; this.dir = 0; to = place(c, this.side, p.z / IN, t); if (!(this.t < this.warned)) { this.warned = this.t + 2; this.say('Another robot is in the way'); } }
+    if (this.dir && t < stop && !this.puppet && this.f.robots.some(o => o !== this && Math.abs(o.me.y / IN - to.y) < 6 && far(o) < was(o) - 1e-5 && clash(to, size, { x: o.me.x / IN, z: o.me.z / IN, heading: o.sim.heading }, o.spec.size))) { t = this.up; this.dir = 0; to = place(c, this.side, p.z / IN, t); this.blocked('Another robot is in the way'); }
     if (t <= 0) return this.setUp(0); if (t >= end && !c.hang) { this.setUp(0); this.spent = true; this.say(`On level ${c.level}`); return; } if (t >= end && this.up < end) this.say(c.hold ? 'Partner is up' : `Hangs on level ${c.level}`); this.up = t; this.joints = to.to;
     // the body goes to its place on the path. It never jumps, also when the network corrects it
     const most = 1.3 * DT, go = [to.x * IN - p.x, to.y * IN - p.y, to.z * IN - p.z].map(v => clamp(v, -most, most)), a = to.heading / 2, s = Math.sin(to.tilt / 2), n = Math.cos(to.tilt / 2), lean = -to.k * s, yaw = [Math.sin(a), Math.cos(a)], want = [-lean * yaw[0] * 0, 0, 0, 0];
