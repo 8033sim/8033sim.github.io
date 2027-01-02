@@ -43,7 +43,7 @@ On AWS: `aws/up.sh` puts it online or sends a new version (this ends running mat
 | Climb, near the own HAB | hold C | hold D-pad left |
 | Cargo / hatch panels | Z | D-pad down |
 | Intake mode, floor or station | X | D-pad right |
-| Flip camera | V | press right stick |
+| Flip the view behind the robot: to the field, or to the own wall | V | press right stick |
 | Pause | Esc | Back |
 | Restart match | R | Start |
 | Slow mode on or off | B | press left stick |
@@ -63,6 +63,7 @@ Rumble: the controller shakes once when the robot takes a game piece, from the f
 - src/menu.js has the rules, test/menu.test.js checks them. The robots on the pages are drawn live (turntable in src/scene.js), and stand still if the computer is set to reduce motion.
 
 ## Cargo and hatch panels
+- V turns the view behind the robot around: to the field, or to the own wall (2023: the grids). W always drives away from the camera. Who holds a stick during the flip keeps driving the same way until it is let go. In 2023 left and right of the auto align change with the view. The cameras Driver station and Top are in the settings, V goes back from them (src/view.js).
 - Z changes between cargo and hatch panels. X changes where cargo comes from: the floor or the loading station. Both stay, also after scoring and after a restart. The bottom left corner shows them.
 - Hatch panels: the empty robot gets its arm ready by itself close to the own loading station (4 m), and picks the panel up by touching it. The intake takes panels and no cargo. 1323 and 2910 also take panels from the floor.
 - Cargo: hold the intake. X only matters for 254, 2767 and 971. The others take all cargo from the floor, also at the station.

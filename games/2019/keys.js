@@ -5,7 +5,7 @@ export const KEYS = [
   ['Scoring', [['Intake', 'Shift', 'R Shift', 'F', 'hold'], ['Score', 'K', 'Space']]],
   ['Rocket and ship', [['Rocket low', 'U', '1'], ['Rocket middle', 'I', '2'], ['Rocket high', 'O', '3'], ['Cargo ship', 'P', '4'], ['Align to the left hatch', 'Q', 'hold'], ['Align to the right hatch', 'E', 'hold'], ['Cargo / hatch panels', 'Z'], ['Intake mode, floor or station', 'X']], STOW],
   ['Climb', [['Climb, near your HAB platform', 'C', 'hold']], DOWN],
-  ['Camera', [['Flip camera', 'V']]],
+  ['Camera', [['Flip the view: field or your wall', 'V']]],
   ['Game', [['Pause', 'Esc'], ['Restart match', 'R'], ['Show stats', '.'], ['Full screen', 'Y']]],
 ];
 export const PADS = [
@@ -13,7 +13,7 @@ export const PADS = [
   ['Scoring', [['Intake', 'LT', 'hold'], ['Score', 'RT']]],
   ['Rocket and ship', [['Rocket low', 'A'], ['Rocket middle', 'B'], ['Rocket high', 'Y'], ['Cargo ship', 'X'], ['Align to the left hatch', 'LB', 'hold'], ['Align to the right hatch', 'RB', 'hold'], ['Cargo / hatch panels', 'D-pad down'], ['Intake mode, floor or station', 'D-pad right'], ['Stow arm', 'D-pad left']], STOW],
   ['Climb', [['Climb, near your HAB platform', 'D-pad left', 'hold']], DOWN],
-  ['Camera', [['Flip camera', 'Press right stick']]],
+  ['Camera', [['Flip the view: field or your wall', 'Press right stick']]],
   ['Game', [['Pause', 'Back'], ['Restart match', 'Start']]],
   ['Menus', [['Move', 'Left stick', 'D-pad'], ['Select', 'A'], ['Back', 'B'], ['Next tab, or teams / archetypes', 'LB', 'RB'], ['Scroll', 'Right stick']]],
 ];

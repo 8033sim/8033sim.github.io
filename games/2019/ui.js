@@ -3,7 +3,7 @@ import { HALF_L, IN } from './field.js';
 import { cleanSetup, lowered } from './game.js';
 import { HAB, length } from './climb.js';
 
-export const GAME = { id: '2019', name: 'Deep Space', save: 'deep-space-sim-3', climb: 'Climb' };
+export const GAME = { id: '2019', name: 'Deep Space', save: 'deep-space-sim-3', climb: 'Climb', behind: 'Wall' };
 /** The choices that a new player starts with. */
 export const VIEW = { robot: '254', turret: true, assist: false, hold: 'panel', setup: 'cargo' };
 /** Values from an older version of the page. */

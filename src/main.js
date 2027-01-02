@@ -14,6 +14,7 @@ import { Online, canPlay } from './online.js';
 import { KEYS, PADS } from '#game/keys.js';
 import { sheet } from './sheet.js';
 import { menus } from './menu.js';
+import { Turnable } from './view.js';
 
 const $ = id => document.getElementById(id), KEY = ui.GAME.save, FT = 0.3048;
 const VIEW = { camera: 'Follow', team: 'blue', station: 2, sticks: 'field', clock: true, spot: null, name: '', rumble: true, power: 60, ...ui.VIEW };
@@ -52,7 +53,7 @@ async function await0() {
   const reset = () => { const p = fits(spot(), view.team, spec.size, ground); sim.reset(p.x * IN, p.z * IN, p.heading, p.y * IN + 0.002); last = now = pose(); };
   const field = () => { game.newField(view.clock); slow = false; reset(); };
   const pose = () => { const t = sim.body.translation(), r = sim.body.rotation(), j = game.j; return { p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: Object.values(j).map(v => v.at), x: game.up ? game.joints : null, b: game.f.all.map(b => { if (b.where !== 'field') return null; const p = b.body.translation(); return [p.x, p.y, p.z]; }), o: [...others.values()].map(o => { const t = o.game.me, r = o.game.sim.body.rotation(), j = o.game.j; return { o, p: new Vector3(t.x, t.y, t.z), q: new Quaternion(r.x, r.y, r.z, r.w), j: Object.values(j).map(v => v.at), x: o.game.up ? o.game.joints : null }; }) }; };
-  let last = pose(), now = last, bank = 0, before = performance.now(), fps = 60, slowed = 0, slow = false, stats = false, noteUntil = 0, heard = null, jump = true;
+  let last = pose(), now = last, bank = 0, before = performance.now(), fps = 60, slowed = 0, slow = false, stats = false, noteUntil = 0, heard = null, jump = true; const facing = new Turnable(ui.GAME.sides === 'driver');
   /** What the files of the game get to know. */
   const about = more => ({ game, spec, view, want, boss: boss(), online: !!mirror, option, helpers, sent: side => { if (net) net.say({ k: 'setup', side, value: view.setup[side] }); }, ...more });
   const say = t => { $('toast').textContent = t; $('toast').className = 'on'; noteUntil = performance.now() + 1300; };
@@ -81,8 +82,8 @@ async function await0() {
   const keep = f => { const e = document.activeElement, g = e.closest?.('[role=group]'), name = g ? `[role=group][aria-label="${g.getAttribute('aria-label')}"] [data-v="${e.dataset.v}"]` : e.getAttribute?.('aria-label') && !e.id ? `${e.tagName}[aria-label="${e.getAttribute('aria-label')}"]` : ''; f(); if (!e.isConnected) (name && $(page())?.querySelector(name) || $(page())?.querySelector('.go'))?.focus({ preventScroll: true }); };
   const draw = () => keep(() => {
     colors(); const d = $('general'); d.textContent = '';
-    option(d, 'Camera', CAMERAS.map(k => [k, k]), () => view.camera, v => { view.camera = v; jump = true; });
-    option(d, 'Driving direction', [['field', 'Field'], ['robot', 'Robot']], () => view.sticks, v => { view.sticks = v; }, 'Field: W always drives away from you. Robot: W drives where the robot looks.');
+    option(d, 'Camera', CAMERAS.map(k => [k, k]), () => view.camera, v => { view.camera = v; jump = true; }, 'Follow is the view behind the robot. V, or a press on the right stick, turns it around.');
+    option(d, 'Driving direction', [['field', 'Field'], ['robot', 'Robot']], () => view.sticks, v => { view.sticks = v; }, 'Field: W always drives away from the camera. Robot: W drives where the robot looks.');
     ui.general?.(about(), d);
     if (set.drive === 'swerve') option(d, 'Hold heading', ON, () => yes(set.hold), v => { set.hold = v === 'on'; sim.configure(set); }, 'The robot keeps its direction when you do not turn it.');
     const list = $('rows'); list.textContent = '';
@@ -215,7 +216,7 @@ async function await0() {
   tap('KeyR PadStart', again, { pause: again, room: e => e.pad && start() });
   tap('Escape PadBack', pause, every(out));
   tap('Enter', null, { room: () => { if (!/^BUTTON$/.test(document.activeElement.tagName) && document.activeElement !== $('plan')) start(); }, robots: take });
-  tap('KeyV PadCamera', () => { view.camera = CAMERAS[(CAMERAS.indexOf(view.camera) + 1) % CAMERAS.length]; jump = true; store(); draw(); say(view.camera); });
+  tap('KeyV PadCamera', () => { if (view.camera === 'Follow') facing.flip(input.x, input.y); else { view.camera = 'Follow'; store(); draw(); } jump = true; });
   tap('KeyG PadUp', () => { if (game.poses.forks) return go('forks')(); if (sim.tank && sim.tankDrive.low) { sim.gear = !sim.gear; say(sim.gear ? 'High gear' : 'Low gear'); } });
   tap('KeyY', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); });
   tap('KeyB PadSlow', () => { slow = !slow; }); tap('Period', () => { stats = !stats; });
@@ -227,7 +228,7 @@ async function await0() {
     if (game.up) turned = performance.now(); const swing = performance.now() - turned < 900;
     if (view.camera === 'Follow' && game.up) { const z = p.z > 0 ? -1 : 1; e1.set(p.x + k * 3.3, p.y + 1.5, p.z + z * 2.5); l1.set(p.x + k * 0.1, p.y + 0.35, p.z); } // the climb is seen from the field: behind the robot is the wall
     else if (view.camera === 'Follow') { // stays inside the walls and off the rockets; close to the wall it looks further ahead
-      const tall = game.poses[game.pose].aim ? Math.max(0, s.reach() - 1.1) : 0, far = p.x - k * (3.1 + tall * 0.9), wall = HALF_L * IN - 0.25, x = Math.max(-wall, Math.min(wall, far)), lost = Math.abs(far - x);
+      const k = side() * facing.way, tall = game.poses[game.pose].aim ? Math.max(0, s.reach() - 1.1) : 0, far = p.x - k * (3.1 + tall * 0.9), wall = HALF_L * IN - 0.25, x = Math.max(-wall, Math.min(wall, far)), lost = Math.abs(far - x);
       e1.set(x, p.y + 2.3 + Math.max(lost * 0.1, lost * 0.55 - 0.7) + tall * 0.35, Math.max(-2.4, Math.min(2.4, p.z))); l1.set(p.x + k * (1.1 + Math.min(1.6, lost) * 0.3), p.y + 0.25 + tall * 0.75, p.z);
     }
     else if (view.camera === 'Driver station') { e1.set(-k * (HALF_L * IN + 0.75), 1.68, (WALL.mid + k * (view.station - 2) * WALL.wide) * IN); l1.set(p.x * 0.75, 0.5, p.z * 0.6); }
@@ -256,20 +257,21 @@ async function await0() {
   const board = () => { const you = view.team, them = you === 'blue' ? 'red' : 'blue'; text('you', '' + sum(you)); text('them', '' + sum(them)); text('ptime', $('clock').textContent); text('pphase', $('under').textContent || 'Time'); };
   const sum = a => ui.points(game, a), between = (a, b, f) => a && b ? Object.fromEntries(Object.keys(b).map(k => [k, a[k] + (b[k] - a[k]) * f])) : b; // the climber between two steps
   let felt = null; const feel = () => { if (game.caught === felt) return; felt = game.caught; if (felt && view.rumble) rumble(view.power / 100); };
+  const way = () => view.camera === 'Follow' ? facing.stick(input.x, input.y) : 1, toward = a => view.camera === 'Follow' ? facing.align(a) : a; // the other cameras only look one way
   const frame = t => {
     requestAnimationFrame(frame);
     const dt = Math.min(0.25, Math.max(0, (t - before) / 1000)); before = t; if (dt < 0.2) fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05; if (t > noteUntil) $('toast').className = '';
     input = read(set.curve); const k = side(), here = page(); menu.pad(input.nav, dt, t); if (here) turning(here, t);
     if (here === 'room' && input.spin) map.turn(input.spin * dt * 120); // J and L turn the robot on the small field
     if (mirror) { // the others go on while a page is open
-      const open = !!page(), sign = sim.tank || view.sticks === 'robot' ? 1 : k, i = open ? {} : { x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, intake: input.intake, align: input.align, climb: input.climb, slow, robot: view.sticks === 'robot' };
+      const open = !!page(), sign = sim.tank || view.sticks === 'robot' ? 1 : k * way(), i = open ? {} : { x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, intake: input.intake, align: toward(input.align), climb: input.climb, slow, robot: view.sticks === 'robot' };
       const f = mirror.run(dt, { x: 0, z: 0, turn: 0, ...i, gear: sim.gear, auto: game.autoAim, ...want }, () => { last = pose(); }); feel(); now = pose(); bank = f * DT; if (last.o.length !== now.o.length) last = now;
       const n = Math.ceil((mirror.start - mirror.tick) / 60); if (mirror.synced && n !== count) { count = n; if (n > 0 && n < 4) say('' + n); else if (n === 0) say('Go'); } if (open && page() !== 'pause') return;
     } else {
       if (page()) { bank = 0; if (page() === 'pause') { s.render(); board(); } return; }
-      const own = view.sticks === 'robot', sign = sim.tank || own ? 1 : k;
+      const own = view.sticks === 'robot', sign = sim.tank || own ? 1 : k * way();
       if (input.x || input.y || input.turn || input.intake || input.align || input.climb || game.pose !== 'stow') game.go();
-      game.setMode(want.mode, want.feed); game.intake(input.intake); game.setAlign(input.align); game.setClimb(input.climb, Math.hypot(input.x, input.y) > 0.5 || Math.abs(input.turn) > 0.5); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
+      game.setMode(want.mode, want.feed); game.intake(input.intake); game.setAlign(toward(input.align)); game.setClimb(input.climb, Math.hypot(input.x, input.y) > 0.5 || Math.abs(input.turn) > 0.5); sim.drive({ x: input.x * sign, z: input.y * sign, turn: sim.tank && !input.turn ? -input.y : input.turn, slow, robot: own });
       bank += dt; if (bank > 0.1) { slowed = t; bank = 0.1; }
       if (bank >= DT) { while (bank >= DT) { if (bank < 2 * DT) last = pose(); game.step(); bank -= DT; } feel(); now = pose(); }
     }
@@ -286,6 +288,7 @@ async function await0() {
     text('cycle', game.cycle ? `Last cycle ${game.cycle.toFixed(1)} s` : ''); $('cycle').hidden = !game.cycle; s.around.stock(ui.stock(about())); const time = $('clock').textContent; s.around.roof.visible = view.camera !== 'Top'; s.around.show({ side: view.team, station: view.station, seats: [{ side: view.team, station: view.station, team: spec.team }, ...(mirror ? mates() : [])], time: game.match ? time : '', on: (mirror ? mirror.going : game.running) && !game.over, inside: view.camera === 'Driver station' });
     const w = ui.switches(about()); for (const [id, word] of [['mode', 'what'], ['feed', 'from']]) { const e = $(id), v = w[id]; text(word, v.text); e.hidden = !!v.hidden; e.classList.toggle('on', !!v.on); e.classList.toggle('fixed', !!v.fixed); } $('fps').hidden = !stats; if (stats) text('fps', `${fps.toFixed(0)} fps`);
     text('pose', game.poses[game.pose].name + ui.holding(game)); $('ready').hidden = !goal.text; text('ready', goal.text); $('ready').className = goal.warn ? 'warn' : '';
+    text('facing', view.camera !== 'Follow' ? view.camera : facing.back ? ui.GAME.behind : 'Field');
     const n = sim.tank && sim.tankDrive.low ? (sim.gear ? 'High gear' : 'Low gear') : '', mode = ui.climbing(about()) || (game.pilot ? (game.pilot.done ? 'Aligned' : 'Aligning') : slow ? 'Slow' : n); text('note', mode); $('note').hidden = !mode; $('climb').hidden = !ui.canClimb(about({ phase: ph }), P.x, k); text('net', net ? net.away ? 'No connection' : `${net.ping.toFixed(0)} ms` : ''); $('net').hidden = !net;
   };
   let low = 0; // a slow computer gets a less sharp picture before it gets a slow sim

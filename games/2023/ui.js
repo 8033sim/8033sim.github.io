@@ -2,7 +2,7 @@
 import { HALF_L, IN, STATIONS } from './field.js';
 import { cleanSetup, lowered } from './game.js';
 
-export const GAME = { id: '2023', name: 'Charged Up', save: 'charged-up-sim-1', climb: 'Balance' };
+export const GAME = { id: '2023', name: 'Charged Up', save: 'charged-up-sim-1', climb: 'Balance', behind: 'Grid', sides: 'driver' };
 /** The choices that a new player starts with. */
 export const VIEW = { robot: 'a01', turret: true, assist: false, hold: 'cone', setup: cleanSetup() };
 /** Values from an older version of the page. */
