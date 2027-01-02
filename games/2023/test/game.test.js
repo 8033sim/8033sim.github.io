@@ -116,4 +116,7 @@ group('net', 'a copy of the match from codes and extra() is the same', () => {
 group('net', 'the browser of a player does not make pieces or points by itself', () => {
   const g = make(), { f } = g; fresh(g, 'blue', 'cone', true); f.remote = true; g.f.gone(g.held); g.sim.reset(280 * IN, -108 * IN, 0); g.setMode(false, 1); const before = f.all.map(b => f.code(b)); run(g, 3); assert.deepEqual(f.all.map(b => f.code(b)), before); assert.deepEqual(f.moved, { blue: 0, red: 0 }); assert.equal(g.hab, 0); free(g);
 });
+group('basic', 'the page may take another robot for a moment, for pictures and speeds', () => {
+  for (const spec of ROBOTS) { const g = make(spec), { sim } = g, n = sim.shell.length, own = { ...sim.set }; sim.setRobot(ROBOTS[0]); sim.setRobot(spec, own); if (spec.poses.forks) g.setPose('forks'); run(g, 1.5); assert.equal(sim.shell.length, n, spec.id); if (spec.poses.forks) assert.ok(g.tines.length && g.tines.every(c => c.isEnabled()), 'the forks are there'); free(g); }
+});
 group('basic', 'the message for a robot that reaches too far', () => { const g = make(); g.now = { ...g.reach(), hold: [(g.spec.size.l / 2 + REACH + 1) * IN, 0, 0] }; g.t += 5; g.warn(); assert.match(g.event.text, /48 in/); free(g); });

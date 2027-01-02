@@ -477,6 +477,7 @@ export class Game {
       const j = this.j[k], [most, acc, lo, hi] = spec.joints[k], e = clamp(goal ? goal[k] : j.to, lo, hi) - j.at, want = Math.sign(e) * Math.min(most, Math.sqrt(2 * acc * 0.8 * Math.abs(e)));
       j.v += clamp(want - j.v, -acc * DT, acc * DT); const move = j.v * DT; if (Math.abs(e) < 0.02 && Math.abs(j.v) < 2 * acc * DT) j.at += e, j.v = 0; else j.at += move;
     }
+    if (this.tines.length && !this.sim.shell.includes(this.tines[0])) { this.tines = []; this.fork(this.rig.forks); } // the page took another robot for a moment (pictures, speeds), and that removed every shape of this one
     if (this.tines.length) { const down = Math.abs(this.j[this.rig.forks.joint].at - this.forkAt) < 4; if (this.tines[0].isEnabled() !== down) for (const c of this.tines) c.setEnabled(down); } // degrees
     this.now = this.reach();
   }
