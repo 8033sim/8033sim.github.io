@@ -8,6 +8,7 @@ concurrency: { group: pages, cancel-in-progress: true }
 jobs:
   site:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: { name: github-pages, url: '${{ steps.out.outputs.page_url }}' }
     steps:
       - uses: actions/checkout@v4
@@ -15,10 +16,12 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run site
-      - run: node --test test/keys.test.js test/view.test.js test/menu.test.js test/online.test.js test/room.test.js test/rumble.test.js test/port.test.js test/server.test.js test/climb.test.js
+      - run: node --test test/keys.test.js test/view.test.js test/menu.test.js test/online.test.js test/room.test.js test/rumble.test.js test/port.test.js test/climb.test.js
       - run: node --conditions=game2023 --test test/keys.test.js games/2023/test/field.test.js games/2023/test/score.test.js games/2023/test/pieces.test.js games/2023/test/balance.test.js games/2023/test/robots.test.js
       - run: for g in basic score intake match net; do ONLY=$g node --conditions=game2023 --test games/2023/test/game.test.js || exit 1; done
-      - run: node --conditions=game2023 --test test/room.test.js test/rumble.test.js test/server.test.js
+      - run: node --conditions=game2023 --test test/room.test.js test/rumble.test.js
+      # alone: it measures times of a real server
+      - run: node --test --test-timeout=120000 test/server.test.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist/site }
