@@ -64,7 +64,7 @@ export class Balance {
   angle; rate;                     // rad: + means that the +x edge is up
   get level();                     // within 2.5 degrees
   set(angle, rate);                // for the network
-  holds(sim)                       // { on: bool (touches it), docked: bool (touches nothing else) } for a DriveSim
+  holds(sim)                       // { on: bool (touches it), other: bool (touches something else that is not a robot), by: [bodies of the robots it touches] } for a DriveSim
   parts()                          // for the picture: [{ name: 'deck' | 'ramp-' | 'ramp+', p: [m], q }]
 }
 ```
@@ -74,6 +74,8 @@ Same bot files as 2019 (`rig`, `joints`, `poses` with `ways`). Differences:
 - Tools: `cone`, `cube`, and if there is a separate floor intake `floor` (with `pieces: ['cube', 'cone']`, `wide`). Each `{ body, at, way, up }`. `at`: middle of the piece (cone: on its axis at half height). `way`: the direction in which it leaves. `up`: from the base of the cone to its tip. A robot can lack `cone` or `cube`.
 - Poses: `stow`, `carryCone`, `carryCube`, `floorCone`, `tipCone` (cones that lie), `floorCube`, `shelfCone`, `shelfCube`, `chuteCone`, `chuteCube`, `lowCone`, `midCone`, `highCone`, `lowCube`, `midCube`, `highCube`, `feedCone`, `feedCube` (inside the robot). Leave out what it cannot do. `stow` is always there.
 - A way: `{ to: {joint: value}, face: degrees, stand, side }`. `stand`: inches from the middle of the robot to the `at` of the goal, seen from above, when it is in the right place. A scoring pose has `out`: speed in m/s with which the piece leaves (0 or small: it is dropped). For the cone the release puts its axis nearly upright and the base 1 to 4 in over the top of the pole.
+- More in a way: `tool: 'floor'` (the piece leaves from the floor intake), `lying: true` (the cone lies on the shelf), `shot: true` (thrown), `clear`: so many inches before the spot the arm must be up already, auto align waits there.
+- `rig.feed`: seconds that a piece needs from the floor intake to the scoring tool, or back. `rig.forks`: shapes that partners can drive on, they are there only in the pose `forks`.
 - `poses.js` exports `NAMES` (pose -> text) and `AIMS` (pose -> { row, piece } or 'shelf' or 'chute'). `src/rig.js` uses them.
 - `robots.js` exports `ROBOTS`, `GROUPS`, `groupOf`, `robotById`, as 2019.
 ## game.js
